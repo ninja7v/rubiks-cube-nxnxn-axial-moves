@@ -1,0 +1,880 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{float}% before hyperref, or the figure and table links are defined twice
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{tikz}
+\floatstyle{ruled}\newfloat{algorithm}{ht}{loa}\floatname{algorithm}{Algorithm}
+% Pseudo-code: a numbered list of lines, \li{k} is a line indented k times.
+\newlist{pseudocode}{enumerate}{1}
+\setlist[pseudocode]{label={\footnotesize\arabic*},leftmargin=2em,labelsep=0.7em,nosep,topsep=2pt,before=\raggedright}
+\newlength{\liwidth}
+\newcommand{\li}[2]{\item\setlength{\liwidth}{\linewidth}\addtolength{\liwidth}{-#1em}\addtolength{\liwidth}{-#1em}%
+  \hspace*{#1em}\hspace*{#1em}\parbox[t]{\liwidth}{\raggedright\hangindent=1em\hangafter=1 #2\strut}}
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,citecolor=green!40!black,urlcolor=blue!60!black,
+  pdftitle={Solving the nxnxn Rubik's Cube in Theta(n) Axial Moves},
+  pdfauthor={Luc Prevost}}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+% Cubes seen from a corner. \cubefaces{n}{up}{front}{right}: the colours of the stickers of the three visible faces,
+% row by row; a lower-case letter is the same colour with a dot, for a sticker that is not solved yet.
+\definecolor{W}{RGB}{250,250,248}\definecolor{Y}{RGB}{250,215,40}
+\definecolor{R}{RGB}{200,30,40}\definecolor{O}{RGB}{245,130,20}
+\definecolor{G}{RGB}{30,150,60}\definecolor{B}{RGB}{30,80,200}
+\foreach \a/\b in {W/w,Y/y,R/r,O/o,G/g,B/b} {\xglobal\colorlet{\b}{\a}\expandafter\gdef\csname dot-\b\endcsname{}}
+\newcommand{\unsolved}[1]{\ifcsname dot-\c\endcsname\fill[black] (#1) circle[radius=0.11cm];\fi}
+\tikzset{isometric/.style={x={(0.866cm,-0.5cm)},y={(0cm,1cm)},z={(-0.866cm,-0.5cm)},line join=round,
+  baseline=(current bounding box.center)}}
+\newcommand{\cubefaces}[4]{%
+  \foreach \c [count=\k from 0,evaluate=\k as \i using {mod(\k,#1)},evaluate=\k as \j using {div(\k,#1)}] in {#2}
+    {\filldraw[fill=\c,draw=black!65,line width=0.2pt] (\i,#1,\j) -- ++(1,0,0) -- ++(0,0,1) -- ++(-1,0,0) -- cycle; \unsolved{\i+0.5,#1,\j+0.5}}
+  \foreach \c [count=\k from 0,evaluate=\k as \i using {mod(\k,#1)},evaluate=\k as \j using {div(\k,#1)}] in {#3}
+    {\filldraw[fill=\c,draw=black!65,line width=0.2pt] (\i,#1-\j,#1) -- ++(1,0,0) -- ++(0,-1,0) -- ++(-1,0,0) -- cycle; \unsolved{\i+0.5,#1-\j-0.5,#1}}
+  \foreach \c [count=\k from 0,evaluate=\k as \i using {mod(\k,#1)},evaluate=\k as \j using {div(\k,#1)}] in {#4}
+    {\filldraw[fill=\c,draw=black!65,line width=0.2pt] (#1,#1-\j,#1-\i) -- ++(0,0,-1) -- ++(0,-1,0) -- ++(0,0,1) -- cycle; \unsolved{#1,#1-\j-0.5,#1-\i-0.5}}
+  \draw[line width=0.7pt] (0,#1,#1) -- (#1,#1,#1) -- (#1,#1,0) (#1,#1,#1) -- (#1,0,#1)
+    (0,#1,0) -- (#1,#1,0) -- (#1,0,0) -- (#1,0,#1) -- (0,0,#1) -- (0,#1,#1) -- cycle;}
+\newcommand{\labelled}[2]{\begin{tabular}[c]{@{}c@{}}#1\\[2pt]{\footnotesize #2}\end{tabular}}
+\newcommand{\step}[1]{\raisebox{6pt}{$\,\xrightarrow{\,#1\,}\,$}}
+
+\newcommand{\lgN}{\lg N(n)}
+% The universal sequences (tools/sequences.json): moves after merging and words, as printed by check.py.
+\newcommand{\Wing}{67}\newcommand{\WingSt}{31}
+\newcommand{\Diag}{57}\newcommand{\DiagSt}{10}
+\newcommand{\Tee}{77}\newcommand{\TeeSt}{11}
+\newcommand{\Row}{56}\newcommand{\RowSt}{6}
+\newcommand{\RowM}{55}% \Row - 1: consecutive rows merge one move
+\newcommand{\Slope}{27.5}\newcommand{\EvenC}{78}\newcommand{\OddC}{163}\newcommand{\AllC}{135.5}% \RowM/2; the constants of the theorem; n odd: \OddC - \RowM/2
+\newcommand{\WingPhases}{six wings at a time: $1.9\cdot10^8$ to 360}
+\newcommand{\DiagPhases}{$735{,}471$; $900{,}900$; $4900$}
+\newcommand{\TeePhases}{$735{,}471$; $900{,}900$; $4900$}
+\newcommand{\SepShare}{5.7}\newcommand{\SepWords}{two}% phase 4 of a row: what its own words solve
+% The handovers of the row, as printed by check.py.
+\newcommand{\NearThree}{48{,}242}\newcommand{\NearOne}{69{,}508}\newcommand{\FirstThree}{5000}\newcommand{\FirstOne}{10{,}000}
+\newcommand{\GoodThree}{6.1}\newcommand{\GoodOne}{17}\newcommand{\MostListed}{2500}\newcommand{\FewLeft}{100{,}000}
+% Section 7: what the checks covered and what the computation cost.
+\newcommand{\MaxLemma}{13}\newcommand{\WordsChecked}{1332}\newcommand{\MaxSolved}{13}\newcommand{\SolvedCubes}{20}
+\newcommand{\MostOptions}{4096}
+\newcommand{\FourBound}{133}\newcommand{\FiveBound}{218}% n = 4: 11 + (\Wing - 1) + (\Diag - 1); n = 5: 20 + those + (\Tee - 1)
+\newcommand{\SevenUsed}{309}\newcommand{\SevenSeq}{312}\newcommand{\SevenBound}{328}% n = 7
+\newcommand{\BuildCPU}{300 hours}\newcommand{\CheckCPU}{about four hours}\newcommand{\SolveCPU}{25 minutes}
+
+\title{Solving the $n\times n\times n$ Rubik's Cube in $\Theta(n)$ Axial Moves}
+\author{Luc Prevost\\ \href{mailto:luc-prevost@hotmail.fr}{\texttt{luc-prevost@hotmail.fr}}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+In the axial turn metric (ATM) a move turns any set of layers perpendicular to one axis, each layer by its own multiple of $90^\circ$. We prove that the ATM God's number of the $n\times n\times n$ Rubik's cube, the largest number of moves that an optimal solution can need, lies between $6.44\,n-O(1)$ and $\Slope\,n+O(1)$, so it grows linearly in $n$. In the single-slice, outer-block and block turn metrics, which have only polynomially many moves, God's number grows as $n^2/\log n$. The lower bound comes from counting move sequences, and it holds for the average position too. The upper bound rests on a simple fact: the centre stickers of one \emph{type}, given by two depths, are moved only by the outer layers and by the layers of those two depths. One fixed sequence of axial moves can therefore turn the layers of every type by amounts that the type chooses for itself, and what the sequence can do to a type does not depend on~$n$. The proof is computer-assisted: a finite computation, done once, gives short sequences that solve all the pieces of one kind at the same time. Only the oblique centres need such a sequence for every row of the cube, and this gives the linear term; every type belongs to two rows and is solved in two halves, so that one sequence of \Row{} moves does for all the rows. A separate program checks every sequence over all the states that it must solve, and solves random cubes of sizes 4 to \MaxSolved{} with them. We also tabulate the counting lower bounds for $n\le 12$ in four metrics.
+\end{abstract}
+
+\section{Introduction}
+
+God's number of a twisty puzzle is the diameter of its position graph: the largest number of moves that an optimal solution can need. It depends on the \emph{metric}, that is, on what counts as one move. For the $3\times3\times3$ cube it is 20 in the face turn metric~\cite{rokicki2013}. For larger cubes no exact value is known, and the question is how it grows with~$n$. Demaine, Demaine, Eisenstat, Lubiw and Winslow~\cite{demaine2011} showed that with single-slice moves it is $\Theta(n^2/\log n)$: a slice turn moves about $n$ cubies at once, and a careful schedule exploits this parallelism. Mrzyglocki, Rokicki, Perroni-Scharf and Demaine~\cite{mrzyglocki2026} brought the upper bound to $14.75\,n^2/\lg n+o(n^2/\lg n)$ against the counting lower bound $12.88\,n^2/\lg n$, which applies to almost all positions. The same order holds in the outer block and block turn metrics, where a single-slice turn costs at most two moves and the number of moves is polynomial in~$n$.
+
+In the \emph{axial turn metric} (ATM) a move turns the layers of one axis, each by its own amount: on a $5\times5\times5$ cube, turning the top layer a quarter turn clockwise and the third layer a half turn in the same move is a single move. Turning every layer of an axis by the same amount is a rotation of the whole cube and costs nothing. The metric is natural on a physical cube, where parallel layers can be turned together, and every move of the other metrics is an axial move. Demaine et al.\ mention, among other reasonable definitions of a move, the rotation of a set of contiguous parallel slices~\cite[Section~2]{demaine2011}, but they analyse single slices only. The Speedsolving wiki lists lower bounds in this metric for $n\le7$~\cite{wiki}; we found no upper bound for general~$n$.
+
+We call God's number in this metric the \emph{ATM God's number}. It grows only linearly. This does not contradict the order $n^2/\log n$ of the other metrics, because the two count different things. An axial move that turns $k$ layers by different amounts is one move here, but about $k$ moves with single slices: on the $7\times7\times7$, turning the second, fourth and sixth layers of one axis by a quarter, a half and three quarters of a turn is one axial move and three slice moves. Conversely, an axial move takes at most $3n/4$ slice moves (turn every layer whose amount differs from the most common one), so our bound gives $O(n^2)$ slice moves: weaker than $n^2/\log n$, as it must be. The lower bound $n^2/\log n$ does not carry over either. It comes from counting: with $O(n)$ moves to choose from, $L$ moves form $n^{O(L)}$ sequences, which must reach all $2^{\Theta(n^2)}$ positions, so $L=\Omega(n^2/\log n)$. With about $3\cdot4^{n-1}$ axial moves to choose from, $L$ moves form $2^{O(nL)}$ sequences, and the count only forces $L\ge6.44\,n-O(1)$. We show that this order is right.
+
+Our upper bound builds on an idea of these papers: to solve many orbits of pieces at the same time. In~\cite{mrzyglocki2026} one fixed sequence of three-cycles serves all the orbits, and each orbit takes part only in the steps that its own state calls for; the authors call this a \emph{universal sequence}, and we take over the name. Axial moves give more freedom. Every layer has an amount of its own, so at each step the pieces that share two depths choose among up to 16 turns, instead of only taking part or not, and a single move carries such choices for a whole row of the cube.
+
+\begin{theorem}[Main theorem]\label{thm:main}
+Let $G(n)$ be the ATM God's number of the $n\times n\times n$ cube and $N(n)$ its number of positions. For every $n\ge2$,
+\[
+\frac{\lgN-1}{2n-1}\;\le\;G(n)\;\le\;
+\begin{cases}\RowM\,\lfloor n/2\rfloor+\EvenC, & n \text{ even},\\ \RowM\,\lfloor n/2\rfloor+\OddC, & n\text{ odd}.\end{cases}
+\]
+Here $\lg$ is the logarithm to base 2, and the left-hand side is $6.44\,n-O(1)$. In particular $G(n)\le\Slope\,n+\AllC$, and $G(n)=\Theta(n)$.
+\end{theorem}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+% generated by tools/boundsfig.py
+\definecolor{boundblue}{HTML}{257DE0}
+\fill[boundblue!12] plot coordinates {(0.832,0.583) (1.040,0.846) (1.248,0.753) (1.456,1.017) (1.664,0.924) (1.872,1.187) (2.080,1.094) (2.288,1.358) (2.496,1.265) (2.704,1.528) (2.912,1.435) (3.120,1.699) (3.328,1.606) (3.536,1.869) (3.744,1.776) (3.952,2.040) (4.160,1.947) (4.368,2.210) (4.576,2.117) (4.784,2.381) (4.992,2.288) (5.200,2.551) (5.408,2.458) (5.616,2.722) (5.824,2.629) (6.032,2.892) (6.240,2.799) (6.448,3.063) (6.656,2.970) (6.864,3.233) (7.072,3.140) (7.280,3.404) (7.488,3.311) (7.696,3.574) (7.904,3.481) (8.112,3.745) (8.320,3.652) (8.528,3.915) (8.736,3.822) (8.944,4.086) (9.152,3.993) (9.360,4.256) (9.568,4.163) (9.776,4.427) (9.984,4.334) (10.192,4.597) (10.400,4.504)} -- plot coordinates {(10.400,0.989) (10.192,0.969) (9.984,0.949) (9.776,0.929) (9.568,0.910) (9.360,0.889) (9.152,0.870) (8.944,0.849) (8.736,0.830) (8.528,0.809) (8.320,0.790) (8.112,0.769) (7.904,0.750) (7.696,0.729) (7.488,0.710) (7.280,0.689) (7.072,0.670) (6.864,0.649) (6.656,0.630) (6.448,0.609) (6.240,0.590) (6.032,0.569) (5.824,0.550) (5.616,0.529) (5.408,0.510) (5.200,0.489) (4.992,0.470) (4.784,0.449) (4.576,0.430) (4.368,0.409) (4.160,0.390) (3.952,0.369) (3.744,0.350) (3.536,0.329) (3.328,0.310) (3.120,0.289) (2.912,0.270) (2.704,0.249) (2.496,0.230) (2.288,0.208) (2.080,0.189) (1.872,0.168) (1.664,0.149) (1.456,0.127) (1.248,0.108) (1.040,0.085) (0.832,0.067)} -- cycle;
+\draw[black!45,line width=0.4pt] (0,0.000) -- (10.4,0.000);
+\node[left,font=\footnotesize,black!60] at (0,0.000) {0};
+\draw[black!12,line width=0.4pt] (0,1.550) -- (10.4,1.550);
+\node[left,font=\footnotesize,black!60] at (0,1.550) {500};
+\draw[black!12,line width=0.4pt] (0,3.100) -- (10.4,3.100);
+\node[left,font=\footnotesize,black!60] at (0,3.100) {1{,}000};
+\draw[black!12,line width=0.4pt] (0,4.650) -- (10.4,4.650);
+\node[left,font=\footnotesize,black!60] at (0,4.650) {1{,}500};
+\draw[black!12,line width=0.4pt] (0,6.200) -- (10.4,6.200);
+\node[left,font=\footnotesize,black!60] at (0,6.200) {2{,}000};
+\node[below,font=\footnotesize,black!60] at (0.000,-0.05) {0};
+\node[below,font=\footnotesize,black!60] at (2.080,-0.05) {10};
+\node[below,font=\footnotesize,black!60] at (4.160,-0.05) {20};
+\node[below,font=\footnotesize,black!60] at (6.240,-0.05) {30};
+\node[below,font=\footnotesize,black!60] at (8.320,-0.05) {40};
+\node[below,font=\footnotesize,black!60] at (10.400,-0.05) {50};
+\draw[boundblue,line width=1.2pt,line join=round,line cap=round] plot coordinates {(0.832,0.583) (1.040,0.846) (1.248,0.753) (1.456,1.017) (1.664,0.924) (1.872,1.187) (2.080,1.094) (2.288,1.358) (2.496,1.265) (2.704,1.528) (2.912,1.435) (3.120,1.699) (3.328,1.606) (3.536,1.869) (3.744,1.776) (3.952,2.040) (4.160,1.947) (4.368,2.210) (4.576,2.117) (4.784,2.381) (4.992,2.288) (5.200,2.551) (5.408,2.458) (5.616,2.722) (5.824,2.629) (6.032,2.892) (6.240,2.799) (6.448,3.063) (6.656,2.970) (6.864,3.233) (7.072,3.140) (7.280,3.404) (7.488,3.311) (7.696,3.574) (7.904,3.481) (8.112,3.745) (8.320,3.652) (8.528,3.915) (8.736,3.822) (8.944,4.086) (9.152,3.993) (9.360,4.256) (9.568,4.163) (9.776,4.427) (9.984,4.334) (10.192,4.597) (10.400,4.504)};
+\draw[boundblue,line width=1.2pt,line join=round,line cap=round] plot coordinates {(0.832,0.067) (1.040,0.085) (1.248,0.108) (1.456,0.127) (1.664,0.149) (1.872,0.168) (2.080,0.189) (2.288,0.208) (2.496,0.230) (2.704,0.249) (2.912,0.270) (3.120,0.289) (3.328,0.310) (3.536,0.329) (3.744,0.350) (3.952,0.369) (4.160,0.390) (4.368,0.409) (4.576,0.430) (4.784,0.449) (4.992,0.470) (5.200,0.489) (5.408,0.510) (5.616,0.529) (5.824,0.550) (6.032,0.569) (6.240,0.590) (6.448,0.609) (6.656,0.630) (6.864,0.649) (7.072,0.670) (7.280,0.689) (7.488,0.710) (7.696,0.729) (7.904,0.750) (8.112,0.769) (8.320,0.790) (8.528,0.809) (8.736,0.830) (8.944,0.849) (9.152,0.870) (9.360,0.889) (9.568,0.910) (9.776,0.929) (9.984,0.949) (10.192,0.969) (10.400,0.989)};
+\node[right,align=left,font=\small] at (10.50,4.504) {upper bound,\\$\Slope\,n+O(1)$};
+\node[right,align=left,font=\small] at (10.50,1.109) {lower bound,\\$6.44\,n-O(1)$};
+\node[font=\small,align=center] at (7.488,2.010) {the ATM God's number\\$G(n)$ lies in this region};
+\node[right,font=\footnotesize,black!60] at (-0.95,6.60) {axial moves};
+\node[font=\footnotesize,black!60] at (5.20,-0.75) {size $n$ of the cube};
+\end{tikzpicture}
+\caption{The two bounds of Theorem~\ref{thm:main} for $4\le n\le50$, drawn through their values at the integers. The lower one is the left-hand side, $(\lg N(n)-1)/(2n-1)$, which on this range is less than 5 moves below $6.44\,n$. Both grow linearly in $n$, so $G(n)$ does too, and their ratio tends to about 4.3. The upper bound is uneven because odd cubes also have midges and t-centres to solve.}
+\label{fig:bounds}
+\end{figure}
+
+Positions are counted up to whole-cube rotation, with centre stickers of the same colour regarded as indistinguishable, as usual~\cite{demaine2011}. Figure~\ref{fig:bounds} shows the region that the two bounds leave for $G(n)$. The point of the upper bound is the order of growth and an explicit constant; it is aimed at large cubes. For small ones better bounds are known: 11 for $n=2$~\cite{jaap} and 20 for $n=3$~\cite{rokicki2013}, and also 53 for $n=4$ and 130 for $n=5$~\cite{wiki}, where our proof gives \FourBound{} and \FiveBound. These come from other metrics, whose moves are all axial moves.
+
+\paragraph{Overview.} Section~\ref{sec:types} sorts the stickers into types that no move can change. Section~\ref{sec:words} defines the words of axial moves from which we build sequences. In a word every type chooses amounts of its own, and what the word does to a type is the same for every~$n$. Section~\ref{sec:universal} describes the universal sequences, which solve every type of a kind whatever its state. It also explains why one sequence is enough for all the rows of the cube, and how we found the sequences. Section~\ref{sec:upper} puts them together into the upper bound. Section~\ref{sec:counting} gives the counting bounds in four metrics and a bound for the average position. Section~\ref{sec:checks} describes the checks, and Section~\ref{sec:outlook} what remains to be done.
+
+\paragraph{What rests on computation.} The lower bound, the lemmas of Sections~\ref{sec:types} and~\ref{sec:words} and the handover lemma of Section~\ref{sec:handover} are proved by hand. The upper bound also needs Lemma~\ref{lem:universal}, which says that four given sequences of moves do their jobs from every state, up to $1.9\cdot10^8$ states in one phase. A program checks this by going through all the states; Algorithm~\ref{alg:check} shows how. The only other input is God's number of the $3\times3\times3$ and of the $2\times2\times2$ cube in the face turn metric, both known~\cite{rokicki2013,jaap}.
+
+\section{Layers, stickers and types}\label{sec:types}
+
+Place the cube so that its cubies sit at the integer points $(x,y,z)\in\{0,\dots,n-1\}^3$ of the surface, and put $h=(n-1)/2$. A \emph{sticker} is a visible face of a cubie: a cubie together with an outward normal $\pm e_x,\pm e_y,\pm e_z$ along which the cubie's coordinate is $0$ or $n-1$. The \emph{layer} $x_l$ is the set of cubies with $x=l$; layers $0$ and $n-1$ are outer layers (faces), the others inner layers. A turn of $x_l$ rotates its cubies by $90^\circ$ about the $x$-axis, always in the same direction, and $x_l^a$ is $a$ such turns. The \emph{depth} of a layer index $l$ is $\min(l,n-1-l)$; an inner layer has depth at least~1, and for odd~$n$ the middle layer has depth~$h$. Of the two layers of a depth $l<h$ we call $l$ the \emph{near} one and $n-1-l$ the \emph{far} one.
+
+An \emph{axial move} about $x$ is a product $\prod_l x_l^{a_l}$ with $(a_0,\dots,a_{n-1})\in (\mathbb Z/4)^n$. Adding the same amount to every $a_l$ composes the move with a whole-cube rotation, which is free, so the moves about one axis correspond to the nonzero elements of $(\mathbb Z/4)^n/\langle(1,\dots,1)\rangle$: there are $3(4^{n-1}-1)$ axial moves in all. We write products of moves from left to right, so $gh$ is $g$ followed by $h$.
+
+A \emph{corner} has three coordinates in $\{0,n-1\}$, an \emph{edge} cubie two, a \emph{centre} cubie one. For odd $n$ the edge cubies at depth $h$ along their edge are the midges and the others are wings; for even $n$ all are wings.
+
+\begin{definition}[Types]
+The \emph{type} of a centre sticker is the unordered pair $\{i,j\}$ of the depths of its two coordinates other than the one along its normal. The type of a wing is the depth of its coordinate along its edge. We call the wings, the x-centres, the t-centres and the oblique centres, defined below, the four \emph{kinds}.
+\end{definition}
+
+On a face, the centre sticker in row $r$ and column $c$ has type $\{\min(r,n-1-r),\min(c,n-1-c)\}$. Figure~\ref{fig:types} shows the types on one face of the cubes of sizes 5 to~8, and Figure~\ref{fig:wings} those of the wings. An \emph{orbit} is a set of stickers that the layer turns can bring to each other's places. A type $\{i,i\}$ with $i<h$ is an orbit of 24 \emph{x-centres}; for odd $n$, a type $\{i,h\}$ with $i<h$ is an orbit of 24 \emph{t-centres}, and $\{h,h\}$ holds the six fixed face centres; a type $\{i,j\}$ with $i\ne j$, both below $h$, holds 48 \emph{oblique} centres, which form two mirror-image orbits of 24. A wing type holds an orbit of 24 wings. Every centre orbit holds four stickers of each colour.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=0.48]
+% generated by tools/typefig.py
+\fill[black!12,draw=black!60,line width=0.3pt] (0,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (1,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (2,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (3,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (4,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (0,3) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (1,3) rectangle +(1,1);
+\node[font=\tiny] at (1.5,3.5) {1};
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (2,3) rectangle +(1,1);
+\node[font=\tiny] at (2.5,3.5) {1};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (3,3) rectangle +(1,1);
+\node[font=\tiny] at (3.5,3.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (4,3) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (0,2) rectangle +(1,1);
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (1,2) rectangle +(1,1);
+\node[font=\tiny] at (1.5,2.5) {1};
+\fill[black!45,draw=black!60,line width=0.3pt] (2,2) rectangle +(1,1);
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (3,2) rectangle +(1,1);
+\node[font=\tiny] at (3.5,2.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (4,2) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (0,1) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (1,1) rectangle +(1,1);
+\node[font=\tiny] at (1.5,1.5) {1};
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (2,1) rectangle +(1,1);
+\node[font=\tiny] at (2.5,1.5) {1};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (3,1) rectangle +(1,1);
+\node[font=\tiny] at (3.5,1.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (4,1) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (0,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (1,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (2,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (3,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (4,0) rectangle +(1,1);
+\node[font=\small] at (2.5,-0.7) {$5\times5\times5$};
+\fill[black!12,draw=black!60,line width=0.3pt] (6.5,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (7.5,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (8.5,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (9.5,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (10.5,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (11.5,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (6.5,4) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (7.5,4) rectangle +(1,1);
+\node[font=\tiny] at (8.0,4.5) {1};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (8.5,4) rectangle +(1,1);
+\node[font=\tiny] at (9.0,4.5) {12};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (9.5,4) rectangle +(1,1);
+\node[font=\tiny] at (10.0,4.5) {12};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (10.5,4) rectangle +(1,1);
+\node[font=\tiny] at (11.0,4.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (11.5,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (6.5,3) rectangle +(1,1);
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (7.5,3) rectangle +(1,1);
+\node[font=\tiny] at (8.0,3.5) {12};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (8.5,3) rectangle +(1,1);
+\node[font=\tiny] at (9.0,3.5) {2};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (9.5,3) rectangle +(1,1);
+\node[font=\tiny] at (10.0,3.5) {2};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (10.5,3) rectangle +(1,1);
+\node[font=\tiny] at (11.0,3.5) {12};
+\fill[black!12,draw=black!60,line width=0.3pt] (11.5,3) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (6.5,2) rectangle +(1,1);
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (7.5,2) rectangle +(1,1);
+\node[font=\tiny] at (8.0,2.5) {12};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (8.5,2) rectangle +(1,1);
+\node[font=\tiny] at (9.0,2.5) {2};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (9.5,2) rectangle +(1,1);
+\node[font=\tiny] at (10.0,2.5) {2};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (10.5,2) rectangle +(1,1);
+\node[font=\tiny] at (11.0,2.5) {12};
+\fill[black!12,draw=black!60,line width=0.3pt] (11.5,2) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (6.5,1) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (7.5,1) rectangle +(1,1);
+\node[font=\tiny] at (8.0,1.5) {1};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (8.5,1) rectangle +(1,1);
+\node[font=\tiny] at (9.0,1.5) {12};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (9.5,1) rectangle +(1,1);
+\node[font=\tiny] at (10.0,1.5) {12};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (10.5,1) rectangle +(1,1);
+\node[font=\tiny] at (11.0,1.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (11.5,1) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (6.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (7.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (8.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (9.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (10.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (11.5,0) rectangle +(1,1);
+\node[font=\small] at (9.5,-0.7) {$6\times6\times6$};
+\fill[black!12,draw=black!60,line width=0.3pt] (14,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (15,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (16,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (17,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (18,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (19,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (20,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (14,5) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (15,5) rectangle +(1,1);
+\node[font=\tiny] at (15.5,5.5) {1};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (16,5) rectangle +(1,1);
+\node[font=\tiny] at (16.5,5.5) {12};
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (17,5) rectangle +(1,1);
+\node[font=\tiny] at (17.5,5.5) {1};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (18,5) rectangle +(1,1);
+\node[font=\tiny] at (18.5,5.5) {12};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (19,5) rectangle +(1,1);
+\node[font=\tiny] at (19.5,5.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (20,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (14,4) rectangle +(1,1);
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (15,4) rectangle +(1,1);
+\node[font=\tiny] at (15.5,4.5) {12};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (16,4) rectangle +(1,1);
+\node[font=\tiny] at (16.5,4.5) {2};
+\fill[Goldenrod!55,draw=black!60,line width=0.3pt] (17,4) rectangle +(1,1);
+\node[font=\tiny] at (17.5,4.5) {2};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (18,4) rectangle +(1,1);
+\node[font=\tiny] at (18.5,4.5) {2};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (19,4) rectangle +(1,1);
+\node[font=\tiny] at (19.5,4.5) {12};
+\fill[black!12,draw=black!60,line width=0.3pt] (20,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (14,3) rectangle +(1,1);
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (15,3) rectangle +(1,1);
+\node[font=\tiny] at (15.5,3.5) {1};
+\fill[Goldenrod!55,draw=black!60,line width=0.3pt] (16,3) rectangle +(1,1);
+\node[font=\tiny] at (16.5,3.5) {2};
+\fill[black!45,draw=black!60,line width=0.3pt] (17,3) rectangle +(1,1);
+\fill[Goldenrod!55,draw=black!60,line width=0.3pt] (18,3) rectangle +(1,1);
+\node[font=\tiny] at (18.5,3.5) {2};
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (19,3) rectangle +(1,1);
+\node[font=\tiny] at (19.5,3.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (20,3) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (14,2) rectangle +(1,1);
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (15,2) rectangle +(1,1);
+\node[font=\tiny] at (15.5,2.5) {12};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (16,2) rectangle +(1,1);
+\node[font=\tiny] at (16.5,2.5) {2};
+\fill[Goldenrod!55,draw=black!60,line width=0.3pt] (17,2) rectangle +(1,1);
+\node[font=\tiny] at (17.5,2.5) {2};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (18,2) rectangle +(1,1);
+\node[font=\tiny] at (18.5,2.5) {2};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (19,2) rectangle +(1,1);
+\node[font=\tiny] at (19.5,2.5) {12};
+\fill[black!12,draw=black!60,line width=0.3pt] (20,2) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (14,1) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (15,1) rectangle +(1,1);
+\node[font=\tiny] at (15.5,1.5) {1};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (16,1) rectangle +(1,1);
+\node[font=\tiny] at (16.5,1.5) {12};
+\fill[Goldenrod!30,draw=black!60,line width=0.3pt] (17,1) rectangle +(1,1);
+\node[font=\tiny] at (17.5,1.5) {1};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (18,1) rectangle +(1,1);
+\node[font=\tiny] at (18.5,1.5) {12};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (19,1) rectangle +(1,1);
+\node[font=\tiny] at (19.5,1.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (20,1) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (14,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (15,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (16,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (17,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (18,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (19,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (20,0) rectangle +(1,1);
+\node[font=\small] at (17.5,-0.7) {$7\times7\times7$};
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (23.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (24.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (25.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (26.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (27.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (28.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,7) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,6) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (23.5,6) rectangle +(1,1);
+\node[font=\tiny] at (24.0,6.5) {1};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (24.5,6) rectangle +(1,1);
+\node[font=\tiny] at (25.0,6.5) {12};
+\fill[ForestGreen!45,draw=black!60,line width=0.3pt] (25.5,6) rectangle +(1,1);
+\node[font=\tiny] at (26.0,6.5) {13};
+\fill[BurntOrange!45,draw=black!60,line width=0.3pt] (26.5,6) rectangle +(1,1);
+\node[font=\tiny] at (27.0,6.5) {13};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (27.5,6) rectangle +(1,1);
+\node[font=\tiny] at (28.0,6.5) {12};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (28.5,6) rectangle +(1,1);
+\node[font=\tiny] at (29.0,6.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,6) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,5) rectangle +(1,1);
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (23.5,5) rectangle +(1,1);
+\node[font=\tiny] at (24.0,5.5) {12};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (24.5,5) rectangle +(1,1);
+\node[font=\tiny] at (25.0,5.5) {2};
+\fill[ForestGreen!60,draw=black!60,line width=0.3pt] (25.5,5) rectangle +(1,1);
+\node[font=\tiny] at (26.0,5.5) {23};
+\fill[BurntOrange!60,draw=black!60,line width=0.3pt] (26.5,5) rectangle +(1,1);
+\node[font=\tiny] at (27.0,5.5) {23};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (27.5,5) rectangle +(1,1);
+\node[font=\tiny] at (28.0,5.5) {2};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (28.5,5) rectangle +(1,1);
+\node[font=\tiny] at (29.0,5.5) {12};
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,5) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,4) rectangle +(1,1);
+\fill[BurntOrange!45,draw=black!60,line width=0.3pt] (23.5,4) rectangle +(1,1);
+\node[font=\tiny] at (24.0,4.5) {13};
+\fill[BurntOrange!60,draw=black!60,line width=0.3pt] (24.5,4) rectangle +(1,1);
+\node[font=\tiny] at (25.0,4.5) {23};
+\fill[RoyalBlue!65,draw=black!60,line width=0.3pt] (25.5,4) rectangle +(1,1);
+\node[font=\tiny] at (26.0,4.5) {3};
+\fill[RoyalBlue!65,draw=black!60,line width=0.3pt] (26.5,4) rectangle +(1,1);
+\node[font=\tiny] at (27.0,4.5) {3};
+\fill[ForestGreen!60,draw=black!60,line width=0.3pt] (27.5,4) rectangle +(1,1);
+\node[font=\tiny] at (28.0,4.5) {23};
+\fill[ForestGreen!45,draw=black!60,line width=0.3pt] (28.5,4) rectangle +(1,1);
+\node[font=\tiny] at (29.0,4.5) {13};
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,4) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,3) rectangle +(1,1);
+\fill[ForestGreen!45,draw=black!60,line width=0.3pt] (23.5,3) rectangle +(1,1);
+\node[font=\tiny] at (24.0,3.5) {13};
+\fill[ForestGreen!60,draw=black!60,line width=0.3pt] (24.5,3) rectangle +(1,1);
+\node[font=\tiny] at (25.0,3.5) {23};
+\fill[RoyalBlue!65,draw=black!60,line width=0.3pt] (25.5,3) rectangle +(1,1);
+\node[font=\tiny] at (26.0,3.5) {3};
+\fill[RoyalBlue!65,draw=black!60,line width=0.3pt] (26.5,3) rectangle +(1,1);
+\node[font=\tiny] at (27.0,3.5) {3};
+\fill[BurntOrange!60,draw=black!60,line width=0.3pt] (27.5,3) rectangle +(1,1);
+\node[font=\tiny] at (28.0,3.5) {23};
+\fill[BurntOrange!45,draw=black!60,line width=0.3pt] (28.5,3) rectangle +(1,1);
+\node[font=\tiny] at (29.0,3.5) {13};
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,3) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,2) rectangle +(1,1);
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (23.5,2) rectangle +(1,1);
+\node[font=\tiny] at (24.0,2.5) {12};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (24.5,2) rectangle +(1,1);
+\node[font=\tiny] at (25.0,2.5) {2};
+\fill[BurntOrange!60,draw=black!60,line width=0.3pt] (25.5,2) rectangle +(1,1);
+\node[font=\tiny] at (26.0,2.5) {23};
+\fill[ForestGreen!60,draw=black!60,line width=0.3pt] (26.5,2) rectangle +(1,1);
+\node[font=\tiny] at (27.0,2.5) {23};
+\fill[RoyalBlue!45,draw=black!60,line width=0.3pt] (27.5,2) rectangle +(1,1);
+\node[font=\tiny] at (28.0,2.5) {2};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (28.5,2) rectangle +(1,1);
+\node[font=\tiny] at (29.0,2.5) {12};
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,2) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,1) rectangle +(1,1);
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (23.5,1) rectangle +(1,1);
+\node[font=\tiny] at (24.0,1.5) {1};
+\fill[BurntOrange!30,draw=black!60,line width=0.3pt] (24.5,1) rectangle +(1,1);
+\node[font=\tiny] at (25.0,1.5) {12};
+\fill[BurntOrange!45,draw=black!60,line width=0.3pt] (25.5,1) rectangle +(1,1);
+\node[font=\tiny] at (26.0,1.5) {13};
+\fill[ForestGreen!45,draw=black!60,line width=0.3pt] (26.5,1) rectangle +(1,1);
+\node[font=\tiny] at (27.0,1.5) {13};
+\fill[ForestGreen!30,draw=black!60,line width=0.3pt] (27.5,1) rectangle +(1,1);
+\node[font=\tiny] at (28.0,1.5) {12};
+\fill[RoyalBlue!25,draw=black!60,line width=0.3pt] (28.5,1) rectangle +(1,1);
+\node[font=\tiny] at (29.0,1.5) {1};
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,1) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (22.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (23.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (24.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (25.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (26.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (27.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (28.5,0) rectangle +(1,1);
+\fill[black!12,draw=black!60,line width=0.3pt] (29.5,0) rectangle +(1,1);
+\node[font=\small] at (26.5,-0.7) {$8\times8\times8$};
+\end{tikzpicture}
+\caption{The types of the centre stickers on one face. An oblique centre of type $\{i,j\}$ is labelled $ij$, and an x-centre $\{i,i\}$ or a t-centre $\{i,h\}$ is labelled $i$. Blue: x-centres; yellow: t-centres; grey: the fixed centre; green and orange: the two orbits of an oblique type, mirror images of each other. Deeper types are darker. Edge and corner stickers are light grey. The first oblique centres appear for $n=6$.}
+\label{fig:types}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+% generated by tools/cubefig.py
+\labelled{\begin{tikzpicture}[isometric,scale=0.45]
+\cubefaces{6}{black!30,RoyalBlue!35,BurntOrange!50,BurntOrange!50,RoyalBlue!35,black!30,RoyalBlue!35,black!4,black!4,black!4,black!4,RoyalBlue!35,BurntOrange!50,black!4,black!4,black!4,black!4,BurntOrange!50,BurntOrange!50,black!4,black!4,black!4,black!4,BurntOrange!50,RoyalBlue!35,black!4,black!4,black!4,black!4,RoyalBlue!35,black!30,RoyalBlue!35,BurntOrange!50,BurntOrange!50,RoyalBlue!35,black!30}{black!30,RoyalBlue!35,BurntOrange!50,BurntOrange!50,RoyalBlue!35,black!30,RoyalBlue!35,black!4,black!4,black!4,black!4,RoyalBlue!35,BurntOrange!50,black!4,black!4,black!4,black!4,BurntOrange!50,BurntOrange!50,black!4,black!4,black!4,black!4,BurntOrange!50,RoyalBlue!35,black!4,black!4,black!4,black!4,RoyalBlue!35,black!30,RoyalBlue!35,BurntOrange!50,BurntOrange!50,RoyalBlue!35,black!30}{black!30,RoyalBlue!35,BurntOrange!50,BurntOrange!50,RoyalBlue!35,black!30,RoyalBlue!35,black!4,black!4,black!4,black!4,RoyalBlue!35,BurntOrange!50,black!4,black!4,black!4,black!4,BurntOrange!50,BurntOrange!50,black!4,black!4,black!4,black!4,BurntOrange!50,RoyalBlue!35,black!4,black!4,black!4,black!4,RoyalBlue!35,black!30,RoyalBlue!35,BurntOrange!50,BurntOrange!50,RoyalBlue!35,black!30}
+\node[font=\scriptsize] at (1.5,6,0.5) {1};
+\node[font=\scriptsize] at (2.5,6,0.5) {2};
+\node[font=\scriptsize] at (3.5,6,0.5) {2};
+\node[font=\scriptsize] at (4.5,6,0.5) {1};
+\node[font=\scriptsize] at (0.5,6,1.5) {1};
+\node[font=\scriptsize] at (5.5,6,1.5) {1};
+\node[font=\scriptsize] at (0.5,6,2.5) {2};
+\node[font=\scriptsize] at (5.5,6,2.5) {2};
+\node[font=\scriptsize] at (0.5,6,3.5) {2};
+\node[font=\scriptsize] at (5.5,6,3.5) {2};
+\node[font=\scriptsize] at (0.5,6,4.5) {1};
+\node[font=\scriptsize] at (5.5,6,4.5) {1};
+\node[font=\scriptsize] at (1.5,6,5.5) {1};
+\node[font=\scriptsize] at (2.5,6,5.5) {2};
+\node[font=\scriptsize] at (3.5,6,5.5) {2};
+\node[font=\scriptsize] at (4.5,6,5.5) {1};
+\node[font=\scriptsize] at (1.5,5.5,6) {1};
+\node[font=\scriptsize] at (2.5,5.5,6) {2};
+\node[font=\scriptsize] at (3.5,5.5,6) {2};
+\node[font=\scriptsize] at (4.5,5.5,6) {1};
+\node[font=\scriptsize] at (0.5,4.5,6) {1};
+\node[font=\scriptsize] at (5.5,4.5,6) {1};
+\node[font=\scriptsize] at (0.5,3.5,6) {2};
+\node[font=\scriptsize] at (5.5,3.5,6) {2};
+\node[font=\scriptsize] at (0.5,2.5,6) {2};
+\node[font=\scriptsize] at (5.5,2.5,6) {2};
+\node[font=\scriptsize] at (0.5,1.5,6) {1};
+\node[font=\scriptsize] at (5.5,1.5,6) {1};
+\node[font=\scriptsize] at (1.5,0.5,6) {1};
+\node[font=\scriptsize] at (2.5,0.5,6) {2};
+\node[font=\scriptsize] at (3.5,0.5,6) {2};
+\node[font=\scriptsize] at (4.5,0.5,6) {1};
+\node[font=\scriptsize] at (6,5.5,4.5) {1};
+\node[font=\scriptsize] at (6,5.5,3.5) {2};
+\node[font=\scriptsize] at (6,5.5,2.5) {2};
+\node[font=\scriptsize] at (6,5.5,1.5) {1};
+\node[font=\scriptsize] at (6,4.5,5.5) {1};
+\node[font=\scriptsize] at (6,4.5,0.5) {1};
+\node[font=\scriptsize] at (6,3.5,5.5) {2};
+\node[font=\scriptsize] at (6,3.5,0.5) {2};
+\node[font=\scriptsize] at (6,2.5,5.5) {2};
+\node[font=\scriptsize] at (6,2.5,0.5) {2};
+\node[font=\scriptsize] at (6,1.5,5.5) {1};
+\node[font=\scriptsize] at (6,1.5,0.5) {1};
+\node[font=\scriptsize] at (6,0.5,4.5) {1};
+\node[font=\scriptsize] at (6,0.5,3.5) {2};
+\node[font=\scriptsize] at (6,0.5,2.5) {2};
+\node[font=\scriptsize] at (6,0.5,1.5) {1};
+\end{tikzpicture}}{$6\times6\times6$}\qquad\qquad
+\labelled{\begin{tikzpicture}[isometric,scale=0.45]
+\cubefaces{7}{black!30,RoyalBlue!35,BurntOrange!50,black!15,BurntOrange!50,RoyalBlue!35,black!30,RoyalBlue!35,black!4,black!4,black!4,black!4,black!4,RoyalBlue!35,BurntOrange!50,black!4,black!4,black!4,black!4,black!4,BurntOrange!50,black!15,black!4,black!4,black!4,black!4,black!4,black!15,BurntOrange!50,black!4,black!4,black!4,black!4,black!4,BurntOrange!50,RoyalBlue!35,black!4,black!4,black!4,black!4,black!4,RoyalBlue!35,black!30,RoyalBlue!35,BurntOrange!50,black!15,BurntOrange!50,RoyalBlue!35,black!30}{black!30,RoyalBlue!35,BurntOrange!50,black!15,BurntOrange!50,RoyalBlue!35,black!30,RoyalBlue!35,black!4,black!4,black!4,black!4,black!4,RoyalBlue!35,BurntOrange!50,black!4,black!4,black!4,black!4,black!4,BurntOrange!50,black!15,black!4,black!4,black!4,black!4,black!4,black!15,BurntOrange!50,black!4,black!4,black!4,black!4,black!4,BurntOrange!50,RoyalBlue!35,black!4,black!4,black!4,black!4,black!4,RoyalBlue!35,black!30,RoyalBlue!35,BurntOrange!50,black!15,BurntOrange!50,RoyalBlue!35,black!30}{black!30,RoyalBlue!35,BurntOrange!50,black!15,BurntOrange!50,RoyalBlue!35,black!30,RoyalBlue!35,black!4,black!4,black!4,black!4,black!4,RoyalBlue!35,BurntOrange!50,black!4,black!4,black!4,black!4,black!4,BurntOrange!50,black!15,black!4,black!4,black!4,black!4,black!4,black!15,BurntOrange!50,black!4,black!4,black!4,black!4,black!4,BurntOrange!50,RoyalBlue!35,black!4,black!4,black!4,black!4,black!4,RoyalBlue!35,black!30,RoyalBlue!35,BurntOrange!50,black!15,BurntOrange!50,RoyalBlue!35,black!30}
+\node[font=\scriptsize] at (1.5,7,0.5) {1};
+\node[font=\scriptsize] at (2.5,7,0.5) {2};
+\node[font=\scriptsize] at (4.5,7,0.5) {2};
+\node[font=\scriptsize] at (5.5,7,0.5) {1};
+\node[font=\scriptsize] at (0.5,7,1.5) {1};
+\node[font=\scriptsize] at (6.5,7,1.5) {1};
+\node[font=\scriptsize] at (0.5,7,2.5) {2};
+\node[font=\scriptsize] at (6.5,7,2.5) {2};
+\node[font=\scriptsize] at (0.5,7,4.5) {2};
+\node[font=\scriptsize] at (6.5,7,4.5) {2};
+\node[font=\scriptsize] at (0.5,7,5.5) {1};
+\node[font=\scriptsize] at (6.5,7,5.5) {1};
+\node[font=\scriptsize] at (1.5,7,6.5) {1};
+\node[font=\scriptsize] at (2.5,7,6.5) {2};
+\node[font=\scriptsize] at (4.5,7,6.5) {2};
+\node[font=\scriptsize] at (5.5,7,6.5) {1};
+\node[font=\scriptsize] at (1.5,6.5,7) {1};
+\node[font=\scriptsize] at (2.5,6.5,7) {2};
+\node[font=\scriptsize] at (4.5,6.5,7) {2};
+\node[font=\scriptsize] at (5.5,6.5,7) {1};
+\node[font=\scriptsize] at (0.5,5.5,7) {1};
+\node[font=\scriptsize] at (6.5,5.5,7) {1};
+\node[font=\scriptsize] at (0.5,4.5,7) {2};
+\node[font=\scriptsize] at (6.5,4.5,7) {2};
+\node[font=\scriptsize] at (0.5,2.5,7) {2};
+\node[font=\scriptsize] at (6.5,2.5,7) {2};
+\node[font=\scriptsize] at (0.5,1.5,7) {1};
+\node[font=\scriptsize] at (6.5,1.5,7) {1};
+\node[font=\scriptsize] at (1.5,0.5,7) {1};
+\node[font=\scriptsize] at (2.5,0.5,7) {2};
+\node[font=\scriptsize] at (4.5,0.5,7) {2};
+\node[font=\scriptsize] at (5.5,0.5,7) {1};
+\node[font=\scriptsize] at (7,6.5,5.5) {1};
+\node[font=\scriptsize] at (7,6.5,4.5) {2};
+\node[font=\scriptsize] at (7,6.5,2.5) {2};
+\node[font=\scriptsize] at (7,6.5,1.5) {1};
+\node[font=\scriptsize] at (7,5.5,6.5) {1};
+\node[font=\scriptsize] at (7,5.5,0.5) {1};
+\node[font=\scriptsize] at (7,4.5,6.5) {2};
+\node[font=\scriptsize] at (7,4.5,0.5) {2};
+\node[font=\scriptsize] at (7,2.5,6.5) {2};
+\node[font=\scriptsize] at (7,2.5,0.5) {2};
+\node[font=\scriptsize] at (7,1.5,6.5) {1};
+\node[font=\scriptsize] at (7,1.5,0.5) {1};
+\node[font=\scriptsize] at (7,0.5,5.5) {1};
+\node[font=\scriptsize] at (7,0.5,4.5) {2};
+\node[font=\scriptsize] at (7,0.5,2.5) {2};
+\node[font=\scriptsize] at (7,0.5,1.5) {1};
+\end{tikzpicture}}{$7\times7\times7$}
+\caption{The types of the wings: the number is the depth along the edge. Every wing has two stickers, one on each side of its edge, and every edge holds two wings of each type, 24 on the whole cube. The midges, in the middle of the edges for odd~$n$, and the corners are grey, the centres white.}
+\label{fig:wings}
+\end{figure}
+
+\begin{lemma}\label{lem:types}
+Every layer turn, and so every move and every whole-cube rotation, maps corner stickers to corner stickers, edge stickers to edge stickers and centre stickers to centre stickers, and keeps the type of every wing and centre sticker.
+\end{lemma}
+
+\begin{proof}
+Use centred coordinates $\bar x=x-h$, and likewise $\bar y,\bar z$. A turn of an $x$-layer maps a cubie of this layer at $(\bar x,\bar y,\bar z)$ to $(\bar x,-\bar z,\bar y)$ and turns the normals in the same way. The coordinate along the normal is still $\pm h$, $\bar x$ is unchanged, and the other two coordinates exchange their absolute values. So the absolute values of the coordinates other than the normal one, hence their depths, are preserved, and so is the number of coordinates equal to $\pm h$.
+\end{proof}
+
+\section{Words of axial moves}\label{sec:words}
+
+We solve the cube with \emph{words}: products of axial moves in which some layers are turned by amounts that every type of sticker chooses for itself. A type sees only the outer layers and the layers of its own depths (Lemma~\ref{lem:words}), so one word can do something different to every type at the same time.
+
+Each layer that a word turns is of one of two sorts. The \emph{shared} layers are the outer layers and, for the oblique centres of a \emph{row}~$i$ (the types $\{i,j\}$ with $j\ne i$), the layers $i$ and $n-1-i$ of the row, or, for the t-centres, the middle layer; the word fixes their amounts. The \emph{own} layers of a type are those of its other depth: $j$ and $n-1-j$ for $\{i,j\}$ and $\{h,j\}$, and $k$ and $n-1-k$ for the x-centre type $\{k,k\}$ and the wing type~$k$; the type chooses their amounts. Turning the own layers of all types at once is one axial move, because each type has its own layers.
+
+\begin{definition}[Centre words]\label{def:words}
+Let $v$ and $s$ be two different axes. In a \emph{letter} $C\,P\,X\,P^{-1}C^{-1}$, $C$ turns shared layers about $v$, $P$ turns the own layers about $v$ by amounts each type chooses, and $X$ turns the row's layers (or, for t-centres, the middle layer) about~$s$. A \emph{word} is a product $L_1\cdots L_r$ of letters with the same~$v$, possibly with different $s$ and~$C$. It may be \emph{wrapped} as $O\,Q\,L_1\cdots L_r\,Q^{-1}O^{-1}$, where $O$ turns shared layers about another axis than~$v$, and $Q$ turns the own layers about the same axis by amounts each type chooses, or is absent. The shared part of a word must \emph{cancel}: with every $P$ and $Q$ replaced by the identity, what is left reduces to nothing when neighbouring turns about one axis are merged. For x-centres, $X$ turns the own layers about $s$ and the letters come in pairs with the same $s$ and $C$, whose amounts $X$ and $X^{-1}$ each type chooses.
+\end{definition}
+
+An \emph{option} of a word is one choice of all the amounts a type may choose: 16 for each $P$ and for $Q$ (four quarter turns of each of the two own layers), and for a pair of x-centre letters 15 for $X$. The $P$'s of a word make $r+1$ moves: $C_1P_1$, then between $X_k$ and $X_{k+1}$ the move $P_k^{-1}C_k^{-1}C_{k+1}P_{k+1}$, and at the end $P_r^{-1}C_r^{-1}$. So a word of $r$ letters takes $2r+1$ moves, or $2r+3$ with a wrap, whatever the types choose. A wrapped word of three letters thus gives a type $16^4=65{,}536$ options in nine moves.
+
+For example, on the $8\times8\times8$ cube consider the word $P_1\,x_1\,P_1^{-1}P_2\,x_1^{-1}\,P_2^{-1}$ of row~1, two letters with $v=y$, $s=x$, no $C$ and no wrap. The types $\{1,2\}$ and $\{1,3\}$ see $x_1$, and $\{1,2\}$ also sees $y_2$ and $y_5$, $\{1,3\}$ sees $y_3$ and $y_4$. If $\{1,2\}$ takes $P_1=y_2$ and $P_2$ the identity, it undergoes $y_2x_1y_2^{-1}x_1^{-1}$, a 3-cycle in each of its two orbits; at the same time $\{1,3\}$ may take $P_1=P_2=y_3^2$ and stay as it was. All this takes five axial moves.
+
+\begin{lemma}[Words act type by type]\label{lem:words}
+A centre word of row $i$ moves only oblique centres, of the types $\{i,j\}$ with $j\ne i$, a word for the t-centres only t-centres, and a word for the x-centres only x-centres and oblique centres. On each of its types, a word acts as the product of its moves with only the shared layers and the own layers of that type.
+\end{lemma}
+
+\begin{proof}
+By Lemma~\ref{lem:types} every move maps each type to itself, so a word acts on a type as the product of the restrictions of its moves to it. An inner layer of depth $d$ contains only stickers whose depths include~$d$. So on the stickers whose depths are not $d$, setting the amounts of the layers of depth $d$ to zero changes nothing. Let $S$ be a set of stickers of one type or of one kind of edge or corner sticker. If no depth of $S$ is the row's depth $i$ (for the t-centres, the middle depth $h$), the word acts on $S$ as if the row's layers did not turn: its $X$'s are the identity, every letter is $CPP^{-1}C^{-1}=1$, and the wrap cancels, so $S$ stays. If $S$ has the row's depth but no other depth $j$ whose layers are own layers, the word acts on $S$ as if its $P$'s and $Q$ were the identity, and then it reduces to nothing, because its shared part cancels. What remains are the types $\{i,j\}$ with $j\ne i$ (for the t-centres, the types $\{h,j\}$), and a sticker of such a type sees only the shared layers and the layers of depth~$j$.
+
+For x-centres, a type sees the outer layers and the layers of its own depths. A sticker that is not a centre has at most one inner depth $k$: wings see the $X$'s and $P$'s of depth $k$, which turn layers about two different axes; these layers have no wing in common, so on wings the $X$'s commute with the $P$'s, and each part cancels: the $P$'s in pairs and the $X$'s because the two letters of a pair have the same $s$ and $C$ and opposite amounts. The same holds for the t-centres $\{h,k\}$, which lie in the layers $k$, $n-1-k$ about $v$ or about~$s$ but not in both. So the letters between $OQ$ and $Q^{-1}O^{-1}$ do nothing to these stickers, and neither does the word. Corners and midges see only the outer layers, whose turns cancel. Oblique centres of depths $k\ne l$ may see the different choices of $k$ and $l$ and be moved.
+\end{proof}
+
+\begin{definition}[Wing words]
+In a \emph{wing word} every move turns the outer layers by shared amounts and the own layers of every wing type about the same axis by amounts that the type chooses. A sequence of wing words is allowed when its outer turns cancel over the whole sequence.
+\end{definition}
+
+A wing word acts on the wings of depth $k$ as the product of its moves with only the outer layers and the layers $k$ and $n-1-k$; over a whole sequence whose outer turns cancel, corners and midges come back to where they were. The centres may be scrambled: they are solved afterwards.
+
+\begin{lemma}[Uniformity]\label{lem:uniform}
+Let $T$ be a type of the $n\times n\times n$ cube and $T'$ a type of the same kind (x-centre, t-centre, oblique, or wing) of the $n'\times n'\times n'$ cube, with depths $i\mapsto i'$ and $j\mapsto j'$. There is a bijection $\varphi$ from the stickers of $T$ to those of $T'$ that conjugates every turn of an outer layer to the turn of the same outer layer, every rotation to the same rotation, and every turn of a layer of depth $i$ or $j$ to the turn of the corresponding layer (near to near, far to far) of depth $i'$ or~$j'$.
+\end{lemma}
+
+\begin{proof}
+In centred coordinates every sticker of $T$ has its normal coordinate at $\pm h$ and its other two coordinates in $\{\pm(h-i),\pm(h-j)\}$. Let $\varphi$ keep the normal and replace $\pm h$, $\pm(h-i)$, $\pm(h-j)$ by $\pm h'$, $\pm(h'-i')$, $\pm(h'-j')$, signs kept. A layer turn acts on the stickers it moves by the same signed exchange of two coordinates on both cubes, and a sticker lies in a layer of depth $i$ exactly when $\varphi$ of it lies in the corresponding layer of depth~$i'$. Wings are handled the same way: a wing sticker of type $k$ has two coordinates at $\pm h$ and one at $\pm(h-k)$.
+\end{proof}
+
+\section{Universal sequences}\label{sec:universal}
+
+\subsection{Phases}
+
+Fix a kind: the wings, the x-centres, the t-centres, or the oblique centres of one row. By Lemma~\ref{lem:words}, a word acts on every type of the kind at once, each type with its own option, and by Lemma~\ref{lem:uniform} what the options do does not depend on~$n$. So it is enough to work with one type of each kind on one small cube. We label the 24 stickers of an orbit $0,\dots,23$; an oblique type has two orbits, solved together, with 48 labels.
+
+\begin{definition}[Phases and universal sequences]
+A \emph{phase} is a set of states of a type and a goal, which is one of these states. A word \emph{solves} a state towards a set $W$ of states when some option takes the state into $W$. A sequence of words is \emph{universal} for the phase when, from every state, some choice of one option at each word reaches the goal. A \emph{job} is a list of phases, each of which starts from what the ones before it have done; a sequence is universal for the job when, from every position in which the job can start, some choice reaches the goals of all its phases.
+\end{definition}
+
+For one phase, universality is checked backwards. With $K$ words, let $W_K$ hold only the goal, and let $W_{k-1}$ be the states that word $k$ solves towards $W_k$; the sequence is universal when $W_0$ holds every state. Each $W_k$ is a set of at most $2\cdot10^8$ states here, stored as a table, so the check is exact.
+
+\subsection{Wings}
+
+All 24 wings of a type are different. We place them six at a time, in a fixed order, so there are four phases. The state is where the six wings are, and an option may be used only when it leaves the wings already placed where they are. In the first phase nothing is placed, and its words are single moves whose outer turns cancel only at the end of the phase. An inner quarter turn is an odd permutation of the wings of its type, so the first phase also tracks whether the permutation of the whole orbit is odd, and its goal is the six wings in place and the orbit even; the later phases use only even options, so their last six wings are always an even arrangement. The parity of an orbit needs no separate move.
+
+\subsection{Centres}
+
+The state of an orbit records where the stickers of certain colours are, not which sticker is where, since stickers of one colour are alike. A phase names \emph{regions}, sets of faces, and in each region the colours that are \emph{marked}; the state is where the marked colours lie, and the goal has them on their own faces. The phases before it have already filled some faces and brought the colours of each region onto the region's faces; every option used must map each filled face and each region to itself, so it never undoes that work, though it may permute the stickers of a filled face among themselves. Call the faces perpendicular to the $x$-axis $L$ and~$R$, those perpendicular to the $y$-axis $D$ and~$U$, and those perpendicular to the $z$-axis $B$ and~$F$. The oblique centres go through four phases:
+
+\begin{enumerate}[label=\arabic*.,nosep]
+\item the colour of face $L$ goes to $L$, in both orbits ($10{,}626^2$ states);
+\item the colour of $R$ goes to $R$, with $L$ filled ($4845^2$ states);
+\item the colours of $U$ and $D$ go onto $U\cup D$, in any arrangement, with $L$ and $R$ filled ($12{,}870^2$ states);
+\item $U$ and $D$ are separated, and so are $F$ and $B$, at the same time ($4900^2$ states).
+\end{enumerate}
+
+For the x-centres and the t-centres, with one orbit each, the phases are: the colours of $L$ and $R$ onto $L\cup R$; then $L$ and $R$ separated and the colours of $U$ and $D$ onto $U\cup D$; then the last four faces separated in pairs.
+
+\subsection{Two jobs for every row}\label{sec:jobs}
+
+An oblique type $\{i,j\}$ belongs to two rows: row~$i$, where $X$ turns the layers of its depth~$i$, and row~$j$, where $X$ turns those of its depth~$j$. We use both. The rows are turned one after the other, $i=1,2,\dots$, all with the same sequence, and in row~$i$ every type $\{i,j\}$ with $j\ne i$ takes part. So each type meets the sequence twice, and it does half of its phases each time:
+
+\begin{itemize}[nosep]
+\item the first time, in the row of its smaller depth, phases 1 and 2 (\emph{job~1});
+\item the second time, in the row of its larger depth, phases 3 and 4 (\emph{job~2}).
+\end{itemize}
+
+In row~5, for example, the types $\{5,6\},\{5,7\},\dots$ do job~1 while $\{1,5\},\dots,\{4,5\}$ do job~2. They see the same shared turns, and only the amounts they choose for their own layers differ. So the sequence must be universal for job~1 and also for job~2. These are two separate questions about the same words, and a sequence long enough for one job is nearly long enough for the other. If a type were solved completely in one row instead, the sequence would have to go through all four phases, one after the other, and in every row the types solved before would have nothing to do. Two jobs at once save almost half of the moves.
+
+In its second row, the two depths of a type have changed roles, and with them its two orbits. That does not matter for the goal of job~1, the faces $L$ and $R$ solved in both orbits, which is the same seen from either row. Nor does this goal change when the whole cube is given a quarter turn about the $x$-axis, and that saves a move per row. The sequence begins with a move about one of the axes $y$ and~$z$ and ends with a move about the other, and the quarter turn exchanges these two axes. So we do every second row on the turned cube: then each row begins about the axis on which the row before it ended, and the two moves merge.
+
+\subsection{Handing over early}\label{sec:handover}
+
+The last states of a phase are the most expensive ones. The \SepWords{} words of phase~4, for example, solve only \SepShare\,\% of its states, and the rest would take several more. The phase before it can do that work. Its last words usually give a type many ways to reach the goal, and each way leaves the type in a different state for the next phase. It is enough that one of them leaves it in a state that the next phase solves.
+
+\begin{lemma}[Handover]\label{lem:shared}
+Let phase $p$ be followed by phase $q$, and let $V$ be the set of states of $q$ from which $q$'s words reach its goal. Call a state $s$ of $p$ \emph{good} if for every state $t$ of $q$ there is a choice of one option at each of the last three words of $p$ that takes $s$ to the goal of $p$ and $t$ into~$V$. If the words of $p$ before these three bring every state of $p$ to a good state, then the words of $p$ followed by those of $q$ take every state of $p$ and $q$ to the goals of both phases.
+\end{lemma}
+
+\begin{proof}
+A type starts in some state of $p$, with its stickers for $q$ anywhere. The words before the last three bring it to a good state $s$ of $p$; its stickers for $q$ are then in some state $t$. Options of the last three words take $s$ to the goal of $p$ and $t$ into $V$, and the words of $q$ take $V$ to the goal of $q$ without undoing~$p$.
+\end{proof}
+
+Here $t$ is any arrangement of the stickers of $q$ that is possible while those of $p$ lie as $s$ says. Between phases 1 and~2, for example, the colour of $R$ may be on any labels that the colour of $L$ leaves free; between phases 3 and~4, $t$ says which of the stickers that phase~3 gathers have the colour of~$D$, and which of the others have that of~$B$. The x-centres and the t-centres use handovers in the same way, on much smaller sets of states.
+
+Whether a state is good is decided exactly, for every $t$, and not by sampling: a few rare states $t$ can escape thousands of ways, because all these ways move the same stickers. Let $w_1,w_2,w_3$ be the three words. We take states $s'$ that $w_2$ and $w_3$ complete in many ways: for the rows, \NearThree{} of them in phase~3 and \NearOne{} in phase~1. A way is an option of $w_2$ followed by one of $w_3$, so it is one permutation of the labels. For each $s'$ we compute the list $M(s')$ of the states $t$ that none of its ways brings into~$V$: a state $t$ is struck off as soon as one way brings it there. The lists hold at most some five hundred states on average, out of $2\cdot10^7$.
+
+Now let $s$ be a state before $w_1$. An option of $w_1$ that takes $s$ to one of the states $s'$ \emph{misses} the states $t$ that it moves into $M(s')$. So $s$ is good when no $t$ is missed by all these options. What one option misses, another one catches. For the rows, \GoodThree\,\% of the states of phase~3 are seen to be good, and \GoodOne\,\% of those of phase~1.
+
+In a row only one word, $w_0$, comes before these three. It brings nearly every state to one of these good states, and the few that are left are looked at one by one. For such a state the choice at $w_0$ may depend on $t$ as well: it is enough that no $t$ is missed by all the pairs of an option of $w_0$ and one of $w_1$ that take the state to some~$s'$. The proof of Lemma~\ref{lem:shared} is the same with four words. In the end no state is left.
+
+The states $s'$ were found in rounds. We start with \FirstThree{} of them in phase~3 and \FirstOne{} in phase~1, at random among those with many ways, and give up lists of more than \MostListed{} states. Each round adds as many again, chosen among those that the states still left can reach. Once fewer than \FewLeft{} states are left, $w_0$ and $w_1$ are taken together as above, and when new states $s'$ no longer help, we allow lists that are ten and then a hundred times longer. The file \texttt{tools/near.npz} keeps the states $s'$ that were used, so that the check need not search for them. It computes their lists itself: a wrong file could only leave some states unsolved.
+
+Algorithm~\ref{alg:check} puts the pieces together. Every set and every list in it is exact, so when it accepts, the sequence does the job from every state. When it rejects, nothing follows, because it looks at only some of the states~$s'$.
+
+\begin{algorithm}[ht]
+\caption{Does a sequence do a job from every state?}\label{alg:check}
+\smallskip\noindent\textbf{Input:} the words of the sequence and the phases of the job, each with the words it uses
+\begin{pseudocode}
+\li{0}{\textbf{for} each phase $p$ of the job, from the last to the first \textbf{do}}
+\li{1}{\textbf{if} $p$ is the last phase, or the words of the next phase $q$ solve all of its states \textbf{then}}
+\li{2}{$W\gets\{\text{the goal of }p\}$}
+\li{1}{\textbf{else}\hfill\emph{(handover: $V$ is known from phase $q$)}}
+\li{2}{$S'\gets$ some states of $p$ that $w_2$ and $w_3$ complete in many ways}
+\li{2}{for each $s'\in S'$ list $M(s')$, the states $t$ of $q$ that every way of $s'$ leaves outside $V$}
+\li{2}{$W\gets$ the good states: those $s$ for which no $t$ is missed by all the options of $w_1$ that take $s$ into $S'$}
+\li{1}{\textbf{for} each other word $w$ of $p$, from the last to the first \textbf{do}}
+\li{2}{$W\gets\{s:$ some option of $w$ takes $s$ into $W\}$}
+\li{1}{\textbf{if} $p$ is the first phase and only one word $w_0$ comes before the handover \textbf{then}}
+\li{2}{\textbf{while} some states $s\notin W$ are left \textbf{do}}
+\li{3}{add to $W$ those for which no $t$ is missed by all the options of $w_0$ and $w_1$ that take $s$ into $S'$}
+\li{3}{add to $S'$ more states in reach of those still left, or allow longer lists $M(s')$}
+\li{3}{\textbf{if} there is nothing to add \textbf{then reject}}
+\li{1}{$V\gets W$}
+\li{0}{\textbf{accept} if $V$ holds every state of the first phase, \textbf{else reject}}
+\end{pseudocode}
+\end{algorithm}
+
+\subsection{The sequences}
+
+\paragraph{Long words.} In the later phases most options of a word are not allowed, because they would disturb the faces that are filled. In phase~4 the wrapped words of two letters that we found keep at most 49 different options of their 4096, those of three letters at most 1021 of their $65{,}536$. Longer words are worth their moves. When the wraps of neighbouring words merge, a word of $r$ letters costs $2r+2$ moves. The best word of two letters solves 40 states of phase~4 towards the goal with 6 moves, the best one of three letters 238 states with~8. The longest words of the row are nested: the letters in the middle have another $C$ and another axis of $X$ than the first and the last letter, whose $X$'s are opposite. Long words also make handovers easy: a state that two such words can complete often has thousands of ways, not dozens.
+
+\paragraph{Finding the sequences.} We search backwards from the goals. For the wings, the x-centres and the t-centres a beam search keeps, at each number of moves, the sequences that seem to need the fewest further moves, judged by the sizes of the sets of states solved so far. For the rows we first fix a plan: six words, of which the last two do phase~2 in job~1 and phase~4 in job~2. The three before them end phases 1 and~3 and hand over, and the first word brings every state to where they can take over. A first sequence is put together from libraries of words that reach many states in both jobs. Different kinds of words are needed side by side, because many words can change only two of the four places that an orbit has on the face~$L$, or on~$R$; which ones depends on the axes of $X$ and~$O$ and on whether $C$ turns that face by an odd number of quarter turns. Words that all change the same two places leave many states unsolved, however many options they have.
+
+The sequence is then improved one word at a time: we replace a word by another one, or change one of its turns, estimate on samples what the sequence does in each job, and keep the change when that is better. The words from the third on are improved until as many states $s'$ as possible have short lists. These states lie in clusters, so a sample says little about how many states the first two words can bring to them; therefore we compute all of them before we choose the first two words. In the end the first word is chosen again on the exact sets, among several thousand, so that few states are left.
+
+\paragraph{Counting moves.} Neighbouring moves about one axis merge into one, within words and across them. A move whose amounts a type chooses is counted even if it could be trivial, since some type may need it; a fixed move is dropped when what it turns cancels. So the count is the same for every choice of options and for every~$n$. Table~\ref{tab:costs} lists the sequences, and Table~\ref{tab:row} shows the one for the rows in full. All the words are in the file \texttt{tools/sequences.json}, and Section~\ref{sec:checks} describes the program that checks them.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lrrl}
+\toprule
+Sequence & words & moves & phases (states)\\
+\midrule
+wings & \WingSt & \Wing & \WingPhases\\
+x-centres & \DiagSt & \Diag & \DiagPhases\\
+t-centres ($n$ odd) & \TeeSt & \Tee & \TeePhases\\
+oblique centres of one row & \RowSt & \Row & job 1: $10{,}626^2$; $4845^2$\\
+ & & & job 2: $12{,}870^2$; $4900^2$\\
+\bottomrule
+\end{tabular}
+\caption{The universal sequences. Moves are counted after merging within each sequence.}
+\label{tab:costs}
+\end{table}
+
+\begin{table}[ht]
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rlll@{\quad}cr@{\quad}cr}
+\toprule
+ & & & & \multicolumn{2}{c}{job 1} & \multicolumn{2}{c}{job 2}\\
+word & $O$ & $C$ & $X_1,X_2,\dots$ & phase & solved & phase & solved\\
+\midrule
+1 & $y\,(1,-1)$ & $x\,(2,2)$ & $z\,(-1,1)\,(1,-1)$ & 1 & 100 & 3 & 100 \\
+2 & $z\,(1,2;0,2)$ & $x\,(-1,1)$ & $z\,(1,1)\,(-1,-1)$ & 1 & 17.3 & 3 & 6.1 \\
+3 & $z\,(1,-1)$ & $x\,(0,0;2,-1)$ & $y\,(-1,1)\,(1,2)\,(1,-1)\,(-1,2)$ & 1 & -- & 3 & -- \\
+4 & $y\,(1,2)$ & $x\,(0,0)$ & $z\,(2,1)\,(-1,-1)\,(-1,0)$ & 1 & -- & 3 & -- \\
+5 & $y\,(-1,-1)$ & $x\,(0,2;0,1)$ & $z\,(1,1)$ & 2 & 82.4 & 4 & 5.7 \\
+ & & $x\,(1,0)$ & $y\,(2,0)\,(-1,-1)\,(-1,1)$ & & & & \\
+ & & $x\,(0,2;0,1)$ & $z\,(-1,-1)$ & & & & \\
+6 & $z\,(0,2)$ & $x\,(0,-1;-1,2)$ & $y\,(-1,1)$ & 2 & 0.0656 & 4 & 0.0024 \\
+ & & $x\,(-1,0;-1,1)$ & $z\,(2,-1)\,(2,1)$ & & & & \\
+ & & $x\,(0,-1;-1,2)$ & $y\,(1,-1)$ & & & & \\
+\bottomrule
+\end{tabular}
+\caption{The row sequence, in order; every word is wrapped, with~$Q$. Here $z\,(-1,1)$ turns the near layer about $z$ by a quarter turn backwards and the far one by a quarter turn: the layers $0$ and $n-1$ for $O$ and~$C$, the layers $i$ and $n-1-i$ of the row for the~$X$'s; a second pair after a semicolon, for $O$ and $C$, is what the row's layers turn at the same time. Letters with another $C$ or another axis of~$X$ are on a line of their own. For each job, the phase that uses the word and the percentage of the phase's states that are solved from this word on. A dash marks the last two words of a handover; the number before it is the share of states seen to be good.}
+\label{tab:row}
+\end{table}
+
+\begin{lemma}\label{lem:universal}
+There are universal sequences with the costs of Table~\ref{tab:costs}; the one for a row is universal for job~1 and for job~2.
+\end{lemma}
+
+\begin{proof}
+The check of Section~\ref{sec:checks} computes every set $W_k$ and every handover exactly, from the words alone, and finds that every sequence does its job from every state.
+\end{proof}
+
+\section{The upper bound}\label{sec:upper}
+
+Figure~\ref{fig:steps} shows the steps of the solution on the $7\times7\times7$ cube, and Algorithm~\ref{alg:solve} says how a position is solved.
+
+\begin{figure}[ht]
+\centering
+% generated by tools/cubefig.py
+\begin{tabular}{@{}c@{}}
+\labelled{\begin{tikzpicture}[isometric,scale=0.245]
+\cubefaces{7}{g,g,r,y,r,b,o,w,y,b,w,y,b,w,g,y,y,g,o,o,y,r,w,g,W,o,w,r,o,b,w,o,g,o,b,b,b,g,r,r,g,y,w,r,g,g,w,o,o}{b,g,y,w,r,w,y,r,y,g,g,g,g,y,y,g,g,r,w,r,o,o,y,y,G,o,g,o,w,o,o,w,y,r,g,w,r,o,y,r,o,g,w,g,y,w,y,b,r}{g,o,r,b,r,g,g,g,g,r,o,w,r,r,g,g,g,r,b,y,g,w,g,b,R,r,b,g,r,b,y,r,w,b,y,r,y,b,o,o,o,w,b,o,w,y,b,b,o}
+\end{tikzpicture}}{(a) any position}%
+\step{20}%
+\labelled{\begin{tikzpicture}[isometric,scale=0.245]
+\cubefaces{7}{W,b,y,W,y,g,W,g,y,b,w,y,b,r,g,y,y,g,o,o,w,W,w,g,W,o,w,W,r,b,w,o,g,o,b,r,b,g,r,r,g,o,W,w,r,W,y,g,W}{G,o,w,G,g,r,G,b,y,g,g,g,g,r,b,g,g,r,w,r,g,G,y,y,G,o,g,G,b,o,o,w,y,r,y,b,r,o,y,r,o,w,G,y,o,G,o,y,G}{R,b,o,R,g,w,R,b,y,b,g,g,g,w,r,b,y,b,g,r,y,R,o,r,R,r,o,R,g,o,w,r,b,w,b,g,o,b,b,y,r,y,R,r,o,R,y,g,R}
+\end{tikzpicture}}{(b) corners, midges}%
+\step{66}%
+\labelled{\begin{tikzpicture}[isometric,scale=0.245]
+\cubefaces{7}{W,W,W,W,W,W,W,W,y,g,b,w,g,W,W,g,b,b,b,b,W,W,r,b,W,r,o,W,W,o,y,y,w,w,W,W,o,g,b,b,g,W,W,W,W,W,W,W,W}{G,G,G,G,G,G,G,G,r,y,w,b,r,G,G,o,b,o,y,y,G,G,r,w,G,g,r,G,G,w,y,y,g,b,G,G,g,y,o,g,r,G,G,G,G,G,G,G,G}{R,R,R,R,R,R,R,R,w,g,o,b,w,R,R,y,w,o,b,r,R,R,b,w,R,w,o,R,R,o,o,r,g,w,R,R,r,y,w,y,b,R,R,R,R,R,R,R,R}
+\end{tikzpicture}}{(c) wings}%
+\step{56}%
+\labelled{\begin{tikzpicture}[isometric,scale=0.245]
+\cubefaces{7}{W,W,W,W,W,W,W,W,W,o,b,y,W,W,W,o,W,b,W,r,W,W,r,b,W,r,o,W,W,o,W,y,W,b,W,W,W,b,b,b,W,W,W,W,W,W,W,W,W}{G,G,G,G,G,G,G,G,G,o,w,y,G,G,G,w,G,o,G,g,G,G,r,w,G,g,r,G,G,r,G,y,G,r,G,G,G,r,o,w,G,G,G,G,G,G,G,G,G}{R,R,R,R,R,R,R,R,R,g,o,o,R,R,R,w,R,o,R,y,R,R,b,w,R,w,o,R,R,y,R,r,R,b,R,R,R,g,w,r,R,R,R,R,R,R,R,R,R}
+\end{tikzpicture}}{(d) x-centres}%
+\step{76}\\[6pt]
+\labelled{\begin{tikzpicture}[isometric,scale=0.245]
+\cubefaces{7}{W,W,W,W,W,W,W,W,W,o,W,y,W,W,W,o,W,W,W,r,W,W,W,W,W,W,W,W,W,o,W,W,W,b,W,W,W,b,W,b,W,W,W,W,W,W,W,W,W}{G,G,G,G,G,G,G,G,G,o,G,y,G,G,G,w,G,G,G,g,G,G,G,G,G,G,G,G,G,r,G,G,G,r,G,G,G,r,G,w,G,G,G,G,G,G,G,G,G}{R,R,R,R,R,R,R,R,R,g,R,o,R,R,R,w,R,R,R,y,R,R,R,R,R,R,R,R,R,y,R,R,R,b,R,R,R,g,R,r,R,R,R,R,R,R,R,R,R}
+\end{tikzpicture}}{(e) t-centres}%
+\step{55}%
+\labelled{\begin{tikzpicture}[isometric,scale=0.245]
+\cubefaces{7}{W,W,W,W,W,W,W,W,W,y,W,y,W,W,W,y,W,W,W,y,W,W,W,W,W,W,W,W,W,y,W,W,W,w,W,W,W,b,W,w,W,W,W,W,W,W,W,W,W}{G,G,G,G,G,G,G,G,G,g,G,y,G,G,G,b,G,G,G,b,G,G,G,G,G,G,G,G,G,w,G,G,G,w,G,G,G,w,G,b,G,G,G,G,G,G,G,G,G}{R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R}
+\end{tikzpicture}}{(f) row 1}%
+\step{55}%
+\labelled{\begin{tikzpicture}[isometric,scale=0.245]
+\cubefaces{7}{W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W,W}{G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G,G}{R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R}
+\end{tikzpicture}}{(g) row 2: solved}%
+\end{tabular}
+\caption{The steps of the solution for $n=7$. A dot marks a sticker that is not solved yet. The number on an arrow is the largest number of moves of the step, after merging, and they add up to \SevenBound. In each step only the pieces that are still dotted afterwards may be scrambled; they are drawn at random places. For $n=7$ the only oblique type is $\{1,2\}$: row~1 solves it on the faces $L$ and $R$, of which $R$ is on the right here, and row~2 on the four others.}
+\label{fig:steps}
+\end{figure}
+
+\begin{algorithm}[ht]
+\caption{Solving a position}\label{alg:solve}
+\smallskip\noindent\textbf{Input:} a position of the $n\times n\times n$ cube
+\begin{pseudocode}
+\li{0}{solve the corners, and for odd $n$ the midges, by turns of the outer layers}
+\li{0}{\textbf{for} each sequence: the wings, the x-centres, for odd $n$ the t-centres, the rows $1,\dots,\lfloor n/2\rfloor-1$ \textbf{do}}
+\li{1}{\textbf{for} each type of its kind \textbf{do}\hfill\emph{(the types do not depend on each other)}}
+\li{2}{\textbf{for} each word of the sequence, from the first to the last \textbf{do}}
+\li{3}{choose an option that takes the state of the type into the set $W$ after this word}
+\li{3}{at a handover, choose the options of its three words together, for this phase and the next one}
+\li{1}{do the moves of the sequence: the shared layers turn by the fixed amounts, and the own layers of every type by the amounts of its options, all at the same time}
+\end{pseudocode}
+\end{algorithm}
+
+\begin{proof}[Proof of the upper bound of Theorem~\ref{thm:main}]
+For $n=2$ and $n=3$ the bound holds with much room: a face turn is an axial move, so $G(2)\le11$~\cite{jaap} and $G(3)\le20$~\cite{rokicki2013}. Let $n\ge4$ and take a position. Turning the outer layers only, solve the corners, and for odd $n$ the midges, relative to the fixed centres; for even $n$ the corners alone fix the frame. For odd $n$ this is a $3\times3\times3$ position, solvable in at most 20 moves~\cite{rokicki2013}; for even $n$ it is a $2\times2\times2$ position, solvable in at most 11~\cite{jaap}. Then apply, in this order, the sequences of Table~\ref{tab:costs}: the wings, the x-centres, for odd $n$ the t-centres, and the row sequence once for each row $i=1,\dots,d$ of oblique centres, where $d=\lfloor n/2\rfloor-1$ is the number of depths below~$h$.
+
+By Lemma~\ref{lem:universal} each sequence does its job for every type of its kind at once, whatever the state, with each type choosing its own options (Lemma~\ref{lem:words}), and by Lemma~\ref{lem:uniform} the sequence does not depend on~$n$. An oblique type $\{i,j\}$ with $i<j$ does job~1 in row~$i$ and job~2 in row~$j$, and is then solved. No sequence disturbs what the ones before it did. The wing sequence brings the corners and midges back to their places, since its outer turns cancel. The x-centre words move only x-centres and oblique centres, the t-centre words only t-centres, and the words of row $i$ only the types $\{i,j\}$ with $j\ne i$; so between its two rows a type $\{i,j\}$ is not moved at all, and the oblique centres that the x-centre words scramble are solved last.
+
+Finally, turning the whole cube is free, and a sequence turned with the cube is a sequence of the same length that solves the same kind. So we may turn the sequences for the wings, the x-centres and the t-centres one after the other so that each begins about the axis of the last move before it, and these two moves merge into one. The rows go on from what the rows before them left on the faces $L$ and~$R$, so all of them keep the same $x$-axis; but every second row is given a quarter turn about it, as described in Section~\ref{sec:jobs}, and so each row merges its first move with the last move of the row before it. We turn all the rows together so that the first one also merges with the last move before it. With at most $s$ moves for the corners and midges, that is
+\[
+G(n)\le s+(\Wing-1)+(\Diag-1)+(\Tee-1)\,[n\text{ odd}]+(\Row-1)\,(\lfloor n/2\rfloor-1),
+\]
+with $s=20$ for odd $n$ and $s=11$ for even~$n$, which is the bound of the theorem. For $n=4$ and $n=5$ there are no oblique centres, so the last term drops out: $G(4)\le\FourBound$ and $G(5)\le\FiveBound$.
+\end{proof}
+
+For $n=7$, for example, the bound is $\SevenBound$. In practice a type often leaves a word unused, and a word that no type uses is skipped: on a random $7\times7\times7$ position whose corners and midges were solved, the program of Section~\ref{sec:checks} used \SevenUsed{} moves, where the sequences allow \SevenSeq{} (the program merges only the rows with each other; the bound also merges the other sequences).
+
+\section{Lower bounds and the average position}\label{sec:counting}
+
+For even $n$, with $k=(n-2)/2$, and for odd $n$, with $k=(n-3)/2$, the number of positions is
+\[
+N(n)=\begin{cases}7!\,3^6\,(24!)^{k}\,c^{k^2}, & n\text{ even},\\[2pt]
+8!\,3^7\,12!\,2^{10}\,(24!)^{k}\,c^{k(k+1)}, & n\text{ odd},\end{cases}
+\qquad c=\frac{24!}{(4!)^6}.
+\]
+The first factors count the corners, and for odd $n$ the midges; there is a factor $24!$ for each of the $k$ types of wings and a factor~$c$, the number of ways to place four stickers of each of six colours, for each orbit of centres. For even $n$ one corner is held fixed, because positions are counted up to rotation. All these arrangements can be reached, since Section~\ref{sec:upper} solves each of them.
+
+A move sequence can be rewritten, without changing its effect or making it longer, so that consecutive moves turn different axes. In the ATM there are $M=4^{n-1}-1$ moves about each axis, and $M\ge3$ for $n\ge2$, so at most $1+\sum_{l=1}^{L}3M(2M)^{l-1}<2\,(2M)^L\le2\cdot2^{(2n-1)L}$ sequences of length at most $L$. If every position is solvable within $L$ moves, these sequences reach all $N(n)$ positions, which gives the lower bound of Theorem~\ref{thm:main}. Since $\lg N(n)=\tfrac14\lg c\;n^2+O(n)$ and $\tfrac18\lg c=6.4410$, the bound is $6.44\,n-O(1)$.
+
+The same count works in any metric once the cost of a run of moves about one axis is known. In the single slice turn metric (SSTM), a run costs the number of layers whose amount differs from the most common one; in the outer block turn metric (OBTM), the number of changes of amount between neighbouring layers; in the block turn metric (BTM), we compute the cost of all $4^{n-1}$ runs by breadth-first search over the contiguous blocks. With $S(t)=\sum_{\text{runs}}t^{\mathrm{cost}}$, the number of sequences of each cost is the coefficient in $1+3S(t)/(1-2S(t))$, and the bound is the least $L$ for which the sequences of cost at most $L$ are at least as many as the positions. Table~\ref{tab:counting} gives the bounds and the ratio of the two numbers. For $n=4,\dots,7$ they agree with the lower bounds listed by the Speedsolving wiki~\cite{wiki}. For $n=2$ the four metrics coincide with the face turn metric, in which God's number is 11~\cite{jaap}, and for $n=3$ the outer block turn metric is the face turn metric, in which it is 20~\cite{rokicki2013}.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{rrrrrrrrr}
+\toprule
+$n$ & \multicolumn{2}{c}{OBTM} & \multicolumn{2}{c}{SSTM} & \multicolumn{2}{c}{BTM} &
+\multicolumn{2}{c}{ATM}\\
+\midrule
+2 & 9 & 4.94 & 9 & 4.94 & 9 & 4.94 & 9 & 4.94 \\
+3 & 18 & 6.16 & 16 & 7.55 & 16 & 7.55 & 14 & 17.16 \\
+4 & 35 & 2.26 & 32 & 1.72 & 29 & 1.55 & 22 & 3.30 \\
+5 & 52 & 10.63 & 49 & 34.28 & 42 & 61.74 & 28 & 34.46 \\
+6 & 75 & 1.60 & 72 & 26.96 & 59 & 33.19 & 36 & $1.5\cdot10^{3}$ \\
+7 & 99 & 28.15 & 95 & 29.53 & 75 & 3.47 & 41 & 2.14 \\
+8 & 128 & 2.37 & 124 & 8.94 & 96 & 3.42 & 49 & $7.7\cdot10^{3}$ \\
+9 & 158 & 16.93 & 153 & 2.72 & 117 & 42.42 & 55 & $3.1\cdot10^{4}$ \\
+10 & 193 & 1.63 & 189 & 61.63 & 142 & 257 & 62 & $7.4\cdot10^{4}$ \\
+11 & 229 & 12.21 & 224 & 17.22 & 166 & 33.56 & 68 & $1.0\cdot10^{5}$ \\
+12 & 270 & 2.97 & 265 & 14.17 & 194 & 5.91 & 75 & $1.4\cdot10^{6}$ \\
+\bottomrule
+\end{tabular}
+\caption{Counting lower bounds on God's number in four metrics, and, next to each, the ratio of the number of move sequences within the bound to the number of positions.}
+\label{tab:counting}
+\end{table}
+
+\paragraph{The average position.} The ATM God's number is about the worst position; how many axial moves does a random one need? The same count gives a lower bound, as for the single slice turn metric~\cite{mrzyglocki2026}. Let $\ell(n)=(\lgN-1)/(2n-1)$ be the left-hand side of Theorem~\ref{thm:main}. At most $2\cdot2^{(2n-1)t}$ positions can be solved in $t$ moves, which is a share of $2^{-(2n-1)(\ell(n)-t)}$. Integrating the share of the others over $t$ from $0$ to~$\ell(n)$ shows that the average $A(n)$ of the optimal number of moves satisfies
+\[
+\ell(n)-\frac{1}{(2n-1)\ln2}\;\le\;A(n)\;\le\;G(n).
+\]
+So the average, too, lies between $6.44\,n-O(1)$ and $\Slope\,n+O(1)$: easy positions are too rare to pull it down. For $n=7$, for example, it is at least $40.7$, where the ATM God's number is at least~41.
+
+We expect the average to be close to this lower bound, but we cannot prove it. For $n=4$ there are 3.3 times as many sequences of at most 22 moves as positions (Table~\ref{tab:counting}). If they reached positions at random, they would miss only a share $e^{-3.3}\approx4\,\%$, while 21 moves would reach less than $3\,\%$; the average would be about~22. In the same way it would be about~41 for $n=7$. The $2\times2\times2$ cube, where all distances are known~\cite{jaap}, agrees with this picture: the counting bound is~9, the average $8.76$, and the ATM God's number~11. The solutions of Section~\ref{sec:upper} are much longer, more than 300 moves for a random $7\times7\times7$ position, because one fixed sequence has to serve every position.
+
+\section{Checks}\label{sec:checks}
+
+The code is at \url{https://github.com/ninja7v/rubiks-cube-nxnxn-axial-moves}, in the folder \texttt{tools/}. The sequences are data: \texttt{sequences.json}, a file of three kilobytes, lists the words of every sequence and, for each of its jobs, the phases with their regions and marked colours, or the wings they place, and the words that each phase uses. The program \texttt{check.py}, which shares no code with the search, does the following.
+
+\begin{enumerate}[label=\arabic*.,nosep]
+\item It checks Lemma~\ref{lem:types} for every layer turn of every cube with $n\le\MaxLemma$.
+\item It numbers the stickers of one reference type of each kind, on a cube of size 8 or 9. Any other type of the kind gets its labels through the bijection of Lemma~\ref{lem:uniform}.
+\item It computes every option of every word as a permutation of the labels, keeps those that map every filled face and every region to itself, and computes the sets $W_k$ of every phase, backwards from its goal or from its good states. Each phase must start from what the phases before it guarantee, and each sequence must do its job from every state. Using fewer options can only make a set smaller, so a word with more than \MostOptions{} valid options may use a random part of them, as long as every state is still solved in the end.
+\item At every handover it finds the good states (Lemma~\ref{lem:shared}) from the words alone: it lists, for some of the states before the last two words, every state of the next phase that all their ways miss, and compares these lists through the word before. For a row it goes on with the states that are left, as described in Section~\ref{sec:handover}, until there are none; there it starts from the states named in \texttt{near.npz}, or, without that file, finds them itself.
+\item It checks that the shared part of every sequence cancels, that the row sequence begins about one of the axes $y$ and~$z$ and ends about the other, and recounts the moves after merging.
+\item On whole cubes of sizes 4 to \MaxLemma{}, it applies every word of the sequences, with random options, move by move, and compares the result with the reference types: every type moves as its own option says, and no other sticker moves than those Lemma~\ref{lem:words} allows (\WordsChecked{} words checked).
+\item It solves random cubes of sizes 4 to \MaxSolved{}, \SolvedCubes{} in all, with corners and midges solved. Each type chooses its options with the sets $W_k$ and, at the handovers, with the states of \texttt{near.npz}; the whole list of moves is applied to the scrambled cube and solves it, and after merging it is never longer than the sequences allow.
+\end{enumerate}
+
+Items 3 to 5 took \CheckCPU{} of processor time, and item~7 took \SolveCPU{}; the runs that found the sequences took about \BuildCPU. All ran on a PC shared with other work. \texttt{counting.py} computes Table~\ref{tab:counting}, \texttt{rowtable.py} Table~\ref{tab:row}, and \texttt{boundsfig.py}, \texttt{typefig.py} and \texttt{cubefig.py} draw the figures.
+
+\section{Outlook}\label{sec:outlook}
+
+The constants are still apart: $6.44$ below and $\Slope$ above. Nearly all of the upper constant is the row sequence, which is used once for every two layers. There is room for improvement. A letter gives a type at most 16 options and takes two moves, so at most two bits per move, while the colours of an oblique type hold $2\lg c\approx103$ bits ($c$ as in Section~\ref{sec:counting}), half of them for each of its two rows. A sequence of this kind therefore needs at least 26 moves per row, against \RowM{} now, and a longer search may find shorter ones. Even at 26 moves the upper constant would be $13$, twice the lower one: every second move, the one that turns the row's layers, carries no choice.
+
+We also looked for a row sequence of 55 moves, that is, 54 moves per row after merging, and did not find one. It would lower the upper bound to $27n+137$. Our best candidate has six words, like the row sequence of Table~\ref{tab:row}. In job~2 it solves all but $44{,}893$ of the $12{,}870^2\approx1.7\cdot10^8$ states of phase~3, about $0.03\,\%$, as far as we ran the check; we did not check job~1. We then tried some $275{,}000$ other first words for it, and none did better in job~2. This does not show that 54 moves per row are impossible: the check was stopped while it was still finding solved states, and the search was random. But it suggests that the later words have to change too.
+
+\section*{Acknowledgements}
+The sequences, the programs and the text of this paper were developed with the assistance of the AI system Claude (Anthropic). The author takes full responsibility for the content of this paper.
+
+{\small
+\begin{thebibliography}{9}\setlength{\itemsep}{2pt}
+\bibitem{demaine2011} E.~D.~Demaine, M.~L.~Demaine, S.~Eisenstat, A.~Lubiw, A.~Winslow. Algorithms for solving Rubik's cubes. \emph{Proc. ESA 2011}, LNCS 6942, 689--700, 2011. \href{https://arxiv.org/abs/1106.5736}{arXiv:1106.5736}.
+\bibitem{mrzyglocki2026} J.~Mrzyglocki, T.~Rokicki, M.~Perroni-Scharf, E.~D.~Demaine. Solving large Rubik's cubes within a factor of $1.15+o(1)$ of optimal. Preprint, 2026. \href{https://arxiv.org/abs/2611.11018}{arXiv:2611.11018}.
+\bibitem{rokicki2013} T.~Rokicki, H.~Kociemba, M.~Davidson, J.~Dethridge. The diameter of the Rubik's Cube group is twenty. \emph{SIAM J. Discrete Math.} 27(2):1082--1105, 2013. \href{https://doi.org/10.1137/120867366}{doi:10.1137/120867366}.
+\bibitem{jaap} J.~Scherphuis. Jaap's Puzzle Page: the Pocket Cube. \url{https://www.jaapsch.net/puzzles/cube2.htm}.
+\bibitem{wiki} Speedsolving wiki, God's Algorithm. Snapshot of February 18, 2026:
+\url{http://web.archive.org/web/20260218220251/https://www.speedsolving.com/wiki/index.php?title=God%27s_Algorithm}.
+\end{thebibliography}}
+
+\end{document}

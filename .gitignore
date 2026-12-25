@@ -1,0 +1,23 @@
+# Earlier versions, search logs and other working files
+/data/
+
+# LaTeX intermediates
+/paper/*.aux
+/paper/*.log
+/paper/*.out
+
+# Python caches
+__pycache__/
+
+# Built from tools/kernel.c
+/tools/kernel.so
+
+# Written by the check (see README)
+/tools/check.log
+
+# What the search programs build and write
+/tools/search/*
+!/tools/search/*.c
+!/tools/search/*.h
+!/tools/search/*.py
+!/tools/search/lib*.bin
