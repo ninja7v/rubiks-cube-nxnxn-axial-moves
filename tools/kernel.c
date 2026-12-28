@@ -5,6 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Several threads may mark the same byte. It only changes from 0 to 1, and
+ * the OpenMP barrier precedes any use of the completed table. */
+static inline void mark(uint8_t *cell) {
+    if (!__atomic_load_n(cell, __ATOMIC_RELAXED)) __atomic_store_n(cell, 1, __ATOMIC_RELAXED);
+}
+
 /* ---------------------------------------------------------------- growth */
 /* mark in out the states that some option takes to a state marked in W; option k takes state (a, b) to
  * (ta[k*na+a], tb[k*nb+b]) */
@@ -39,7 +45,7 @@ void images(const uint32_t *list, long n, uint8_t *out, const int32_t *ta, const
 {
     #pragma omp parallel for schedule(dynamic, 4)
     for (long k = 0; k < nopt; k++) for (long i = 0; i < n; i++) {
-        uint8_t *o = &out[(long)ta[k * na + list[i] / nb] * nb + tb[k * nb + list[i] % nb]]; if (!*o) *o = 1;
+        mark(&out[(long)ta[k * na + list[i] / nb] * nb + tb[k * nb + list[i] % nb]]);
     }
 }
 
@@ -392,8 +398,8 @@ void combine(const uint8_t *A, long nA, long size, PHASE(p), PHASE(q), const Tab
         for (long a = 0; a < nA; a += AT_ONCE) {
             uint32_t y[AT_ONCE]; numbers(&P, back, a, s, y);
             for (int e = 0; e < AT_ONCE; e++) {
-                if (!reach[y[e]]) reach[y[e]] = 1;
-                if (!z[i].n && !good[y[e]]) good[y[e]] = 1;
+                mark(&reach[y[e]]);
+                if (!z[i].n) mark(&good[y[e]]);
             }
         }
     }
@@ -490,7 +496,7 @@ void reached(const uint32_t *state, long n, const uint8_t *one, long n1, const u
                 }
             }
             qsort(t, k, sizeof *t, by_ways);
-            for (long e = 0; e < k && m < most; e++) if (!e || t[e] != t[e - 1]) { want[(uint32_t)t[e]] = 1; m++; }
+            for (long e = 0; e < k && m < most; e++) if (!e || t[e] != t[e - 1]) { mark(&want[(uint32_t)t[e]]); m++; }
         }
         free(s1); free(t);
     }
