@@ -84,7 +84,7 @@ In the axial turn metric (ATM) a move turns any set of layers perpendicular to o
 
 \section{Introduction}
 
-God's number of a twisty puzzle is the diameter of its position graph: the largest number of moves that an optimal solution can need. It depends on the \emph{metric}, that is, on what counts as one move. For the $3\times3\times3$ cube it is 20 in the face turn metric~\cite{rokicki2013}. For larger cubes no exact value is known, and the question is how it grows with~$n$. Demaine, Demaine, Eisenstat, Lubiw and Winslow~\cite{demaine2011} showed that with single-slice moves it is $\Theta(n^2/\log n)$: a slice turn moves about $n$ cubies at once, and a careful schedule exploits this parallelism. Mrzyglocki, Rokicki, Perroni-Scharf and Demaine~\cite{mrzyglocki2026} brought the upper bound to $14.75\,n^2/\lg n+o(n^2/\lg n)$ against the counting lower bound $12.88\,n^2/\lg n$, which applies to almost all positions. The same order holds in the outer block and block turn metrics, where a single-slice turn costs at most two moves and the number of moves is polynomial in~$n$.
+God's number of a twisty puzzle is the largest distance of a position from the solved one, counted in moves: the number of moves that an optimal solution needs in the worst case. It depends on the \emph{metric}, that is, on what counts as one move. For the $3\times3\times3$ cube it is 20 in the face turn metric~\cite{rokicki2013}. For larger cubes no exact value is known, and the question is how it grows with~$n$. Demaine, Demaine, Eisenstat, Lubiw and Winslow~\cite{demaine2011} showed that with single-slice moves it is $\Theta(n^2/\log n)$: a slice turn moves about $n$ cubies at once, and a careful schedule exploits this parallelism. Mrzyglocki, Rokicki, Perroni-Scharf and Demaine~\cite{mrzyglocki2026} brought the upper bound to $14.75\,n^2/\lg n+o(n^2/\lg n)$ against the counting lower bound $12.88\,n^2/\lg n$, which applies to almost all positions. The same order holds in the outer block and block turn metrics, where a single-slice turn costs at most two moves and the number of moves is polynomial in~$n$.
 
 In the \emph{axial turn metric} (ATM) a move turns the layers of one axis, each by its own amount: on a $5\times5\times5$ cube, turning the top layer a quarter turn clockwise and the third layer a half turn in the same move is a single move. Turning every layer of an axis by the same amount is a rotation of the whole cube and costs nothing. The metric is natural on a physical cube, where parallel layers can be turned together, and every move of the other metrics is an axial move. Demaine et al.\ mention, among other reasonable definitions of a move, the rotation of a set of contiguous parallel slices~\cite[Section~2]{demaine2011}, but they analyse single slices only. The Speedsolving wiki lists lower bounds in this metric for $n\le7$~\cite{wiki}; we found no upper bound for general~$n$.
 
@@ -93,7 +93,7 @@ We call God's number in this metric the \emph{ATM God's number}. It grows only l
 Our upper bound builds on an idea of these papers: to solve many orbits of pieces at the same time. In~\cite{mrzyglocki2026} one fixed sequence of three-cycles serves all the orbits, and each orbit takes part only in the steps that its own state calls for; the authors call this a \emph{universal sequence}, and we take over the name. Axial moves give more freedom. Every layer has an amount of its own, so at each step the pieces that share two depths choose among up to 16 turns, instead of only taking part or not, and a single move carries such choices for a whole row of the cube.
 
 \begin{theorem}[Main theorem]\label{thm:main}
-Let $G(n)$ be the ATM God's number of the $n\times n\times n$ cube and $N(n)$ its number of positions. For every $n\ge2$,
+Let $G(n)$ be the ATM God's number of the $n\times n\times n$ cube, that is, the largest distance of a position from the solved one in axial moves, and let $N(n)$ be its number of positions. For every $n\ge2$,
 \[
 \frac{\lgN-1}{2n-1}\;\le\;G(n)\;\le\;
 \begin{cases}\RowM\,\lfloor n/2\rfloor+\EvenC, & n \text{ even},\\ \RowM\,\lfloor n/2\rfloor+\OddC, & n\text{ odd}.\end{cases}
@@ -136,6 +136,11 @@ Here $\lg$ is the logarithm to base 2, and the left-hand side is $6.44\,n-O(1)$.
 \end{figure}
 
 Positions are counted up to whole-cube rotation, with centre stickers of the same colour regarded as indistinguishable, as usual~\cite{demaine2011}. Figure~\ref{fig:bounds} shows the region that the two bounds leave for $G(n)$. The point of the upper bound is the order of growth and an explicit constant; it is aimed at large cubes. For small ones better bounds are known: 11 for $n=2$~\cite{jaap} and 20 for $n=3$~\cite{rokicki2013}, and also 53 for $n=4$ and 130 for $n=5$~\cite{wiki}, where our proof gives \FourBound{} and \FiveBound. These come from other metrics, whose moves are all axial moves.
+
+\paragraph{Why $O(n)$ is easy.}
+A linear upper bound needs no computation. It is enough to run a fixed universal sequence of 3-cycles, as in~\cite[Sections~4.2--4.3]{mrzyglocki2026}, on many parallel layers at once. First solve the corners, and for odd $n$ the middle edge pieces, in at most 20 moves~\cite{rokicki2013,jaap}. The other edge pieces and the centre stickers fall into orbits of 24. For each orbit, Lemma~\ref{lem:cycles} gives a fixed list of 80 short move sequences that act on it as 3-cycles, move nothing else, and generate the alternating group $A_{24}$. This group is finite, so there is a constant $K$, independent of~$n$, such that going through the list $K$ times, and doing each 3-cycle zero times, once or twice, gives every even permutation of the orbit. Even permutations suffice: one axial move makes all the edge orbits even, and a centre orbit has stickers of the same colour, which can be exchanged freely. Now each 3-cycle is a commutator in which an orbit takes part only if a layer of its own turns, and one axial move turns such layers for many orbits, each or not as its state requires. In this way $O(1)$ axial moves solve all the edge pieces, and $O(1)$ more solve all the centres in one row of the faces and in its images under the turns of the cube. There are fewer than $n/2$ such rows to solve, so $G(n)=O(n)$. Section~\ref{sec:types} gives the details.
+
+The constant of this argument is huge. Getting it down to $\Slope$, or \RowM{} moves per row, is the work of Sections~\ref{sec:words}--\ref{sec:upper}. The 3-cycles are replaced by short words in which every type of sticker chooses among up to 16 turns per letter, consecutive phases overlap by handing over early, and the same \RowSt{} words do two jobs at once in every row~$i$: they start work on the oblique types whose smaller depth is~$i$, while they finish those whose larger depth is~$i$.
 
 \paragraph{Overview.} Section~\ref{sec:types} sorts the stickers into types that no move can change. Section~\ref{sec:words} defines the words of axial moves from which we build sequences. In a word every type chooses amounts of its own, and what the word does to a type is the same for every~$n$. Section~\ref{sec:universal} describes the universal sequences, which solve every type of a kind whatever its state. It also explains why one sequence is enough for all the rows of the cube, and how we found the sequences. Section~\ref{sec:upper} puts them together into the upper bound. Section~\ref{sec:counting} gives the counting bounds in four metrics and a bound for the average position. Section~\ref{sec:checks} describes the checks, and Section~\ref{sec:outlook} what remains to be done.
 
@@ -543,6 +548,37 @@ Every layer turn, and so every move and every whole-cube rotation, maps corner s
 Use centred coordinates $\bar x=x-h$, and likewise $\bar y,\bar z$. A turn of an $x$-layer maps a cubie of this layer at $(\bar x,\bar y,\bar z)$ to $(\bar x,-\bar z,\bar y)$ and turns the normals in the same way. The coordinate along the normal is still $\pm h$, $\bar x$ is unchanged, and the other two coordinates exchange their absolute values. So the absolute values of the coordinates other than the normal one, hence their depths, are preserved, and so is the number of coordinates equal to $\pm h$.
 \end{proof}
 
+\paragraph{Three-cycles.} Write $U=y_{n-1}$, $R=x_{n-1}$, $F=z_{n-1}$ and $B=z_0$ for turns of outer layers, $d=\lfloor n/2\rfloor-1$ for the number of depths from 1 to below~$h$, and $[\alpha,\beta]=\alpha\beta\alpha^{-1}\beta^{-1}$. If $p$ is the only piece that both $\alpha$ and $\beta$ move, then $[\alpha,\beta]$ is the 3-cycle $(p,\beta^{-1}(p),\alpha^{-1}(p))$. The next lemma gives the linear bound sketched in the introduction, and Section~\ref{sec:counting} uses it to count the positions.
+
+\begin{lemma}[Three-cycles]\label{lem:cycles}
+Let $1\le i\le d$.
+\begin{enumerate}[label=(\alph*),nosep]
+\item $[x_i,[U,R]]$ acts as a 3-cycle on the wings of type~$i$ and moves nothing else.
+\item For $1\le j\le n-2$ with $j\ne i$, $[x_i,Ux_jU^{-1}]$ acts as a 3-cycle on one centre orbit, whose type consists of $i$ and the depth of the layer~$j$, and moves nothing else. Every centre orbit whose type contains $i$ is obtained from exactly one~$j$.
+\item In both cases, conjugating with 80 fixed products of outer turns and whole-cube rotations, which do not depend on $n$, $i$ or~$j$, gives 3-cycles that generate the alternating group $A_{24}$ on the orbit.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(a) $R$ fixes every cubie of the layer $x_i$, and $p=(i,n-1,n-1)$ is the only one that $U$ brings into the layer of~$R$. So $p$ is the only cubie that both $x_i$ and $[U,R]$ move, and the commutator is the 3-cycle $(p,q,r)$ with $q=(n-1,n-1-i,0)$ and $r=(i,n-1,0)$.
+
+(b) $Ux_jU^{-1}$ moves the pieces that $U$ brings into the layer~$x_j$. Outside the layer of $U$ these are pieces of $x_j$ itself, so they are not in~$x_i$; in the layer of $U$ they are the cubies $(x,n-1,j)$, and only the one with $x=i$ is in~$x_i$. It is a centre cubie with one sticker $p=(i,n-1,j)$, and the commutator is the 3-cycle $(p,q,r)$ with $q=(j,n-1-i,0)$ and $r=(i,j,0)$, both on the face of~$B$. The layer $j=n-1-i$ gives the x-centres $\{i,i\}$, for odd $n$ the layer $j=h$ gives the t-centres $\{i,h\}$, and $j=k$ and $j=n-1-k$ give the two orbits of an oblique type $\{i,k\}$.
+
+(c) If a group contains the alternating groups $A_S$ and $A_T$ on two sets with $|S\cap T|\ge2$, then it contains $A_{S\cup T}$: for two elements $a,b$ of $S\cap T$ it contains all the 3-cycles $(a,b,x)$ with $x\in S\cup T$, and these generate~$A_{S\cup T}$. Let $E=F$ in case~(a) and $E=U$ in case~(b). Then $B$ fixes $p$ and brings $q$ to~$r$, and $E$ fixes $q$ and~$r$ and their images under~$B$. Put $p_a=E^a(p)$ and $q_b=B^b(q)$. Conjugating with $B^bE^a$, for $0\le a,b<4$, gives the 16 3-cycles $(p_a,q_b,q_{b+1})$, with indices modulo~4. For fixed~$a$, those with $b=0,1,2$ each share two elements with the one before, so they generate the alternating group on $\{p_a,q_0,q_1,q_2,q_3\}$. These four sets have $q_0,\dots,q_3$ in common, so together the 16 3-cycles generate the alternating group on the set $S_0$ of the eight pieces $p_a$ and~$q_b$.
+
+It remains to turn $S_0$ with five rotations of the whole cube, which keep every orbit, such that each image meets the union of the ones before it in at least two elements and the five images cover the orbit. In case~(b), $S_0$ is the part of the orbit on the faces of $U$ and~$B$, four stickers on each. Write $L$ and $D$ for the faces $x=0$ and $y=0$. We take rotations that bring the faces $(U,B)$ to $(U,B)$, $(U,R)$, $(U,F)$, $(U,L)$ and $(F,D)$; each image has a whole face in common with the union of the ones before it. In case~(a), $S_0$ consists of the wings $(x,y,z)$ with $z\in\{0,n-1\}$ and $(x,y)$ one of $(i,n-1)$, $(0,i)$, $(n-1-i,0)$, $(n-1,n-1-i)$. We take the identity, $(x,y,z)\mapsto(z,x,y)$, $(x,y,z)\mapsto(y,z,x)$, $(x,y,z)\mapsto(x,n-1-z,y)$, and $(x,y,z)\mapsto(y,z,x)$ followed by $(x,y,z)\mapsto(n-1-y,x,z)$. The last four images meet the union of the ones before them in $2$, $4$, $4$ and $6$ wings, so the five cover $8+6+4+4+2=24$ wings.
+\end{proof}
+
+\paragraph{Many orbits at once.} It remains to see that a single run of these commutators serves many orbits, each taking part or not. For the wings, the ten moves
+\[
+\Bigl[\,\prod_{i=1}^{d}x_i^{a_i},\,[U,R]\Bigr],\qquad a_i\in\{0,1\},
+\]
+do the 3-cycle of~(a) on exactly the types $i$ with $a_i=1$, because no other layer $x_l$ with $1\le l\le d$ contains wings of type~$i$. Before the wings are solved, one axial move makes all their orbits even: it turns $x_i$ by a quarter turn, a 4-cycle on the wings of type~$i$, for every depth $i$ whose orbit is in an odd state. For the centres, take a row $i$ and a set $J$ of layers. The eight moves
+\[
+\Bigl[\,x_i,\;U\prod_{j\in J}x_j^{a_j}\,U^{-1}\Bigr],\qquad a_j\in\{0,1\},
+\]
+do the 3-cycle of~(b) for exactly the $j\in J$ with $a_j=1$, provided that $J$ holds at most one layer of each depth, and none of depth $i$ unless it is alone. Otherwise two layers of $J$ would act on the same orbit: the near and the far layer of a depth~$k$, for example, both move stickers of each orbit of type $\{i,k\}$. So we solve a row with three sets~$J$, one after the other: the layers $j\le h$ with $j\ne i$, the layers $j>h$ with $j\ne n-1-i$, and the layer $n-1-i$ alone. The conjugations of~(c) add at most four moves to each commutator, since rotations are free. This proves that $G(n)=O(n)$.
+
 \section{Words of axial moves}\label{sec:words}
 
 We solve the cube with \emph{words}: products of axial moves in which some layers are turned by amounts that every type of sticker chooses for itself. A type sees only the outer layers and the layers of its own depths (Lemma~\ref{lem:words}), so one word can do something different to every type at the same time.
@@ -777,7 +813,7 @@ Figure~\ref{fig:steps} shows the steps of the solution on the $7\times7\times7$ 
 \li{1}{\textbf{for} each type of its kind \textbf{do}\hfill\emph{(the types do not depend on each other)}}
 \li{2}{\textbf{for} each word of the sequence, from the first to the last \textbf{do}}
 \li{3}{choose an option that takes the state of the type into the set $W$ after this word}
-\li{3}{at a handover, choose the options of its three words together, for this phase and the next one}
+\li{3}{at a handover, choose the options of its three words together, for this phase and the next one; if no option of the word $w_0$ before them leads to a good state (Section~\ref{sec:handover}), choose the options of all four words together, so that the choice at $w_0$ also depends on the state of the next phase}
 \li{1}{do the moves of the sequence: the shared layers turn by the fixed amounts, and the own layers of every type by the amounts of its options, all at the same time}
 \end{pseudocode}
 \end{algorithm}
@@ -804,7 +840,7 @@ N(n)=\begin{cases}7!\,3^6\,(24!)^{k}\,c^{k^2}, & n\text{ even},\\[2pt]
 8!\,3^7\,12!\,2^{10}\,(24!)^{k}\,c^{k(k+1)}, & n\text{ odd},\end{cases}
 \qquad c=\frac{24!}{(4!)^6}.
 \]
-The first factors count the corners, and for odd $n$ the midges; there is a factor $24!$ for each of the $k$ types of wings and a factor~$c$, the number of ways to place four stickers of each of six colours, for each orbit of centres. For even $n$ one corner is held fixed, because positions are counted up to rotation. All these arrangements can be reached, since Section~\ref{sec:upper} solves each of them.
+The first factors count the corners, and for odd $n$ the midges; there is a factor $24!$ for each of the $k$ types of wings and a factor~$c$, the number of ways to place four stickers of each of six colours, for each orbit of centres ($k$ x-centre and $k(k-1)$ oblique orbits, plus $k$ t-centre orbits for odd~$n$). For even $n$ one corner is held fixed, because positions are counted up to rotation. All these arrangements can be reached, and seeing this needs neither Section~\ref{sec:upper} nor any computation. Place the corners and midges first: turns of the outer layers reach all $7!\,3^6$ states of the $2\times2\times2$ cube~\cite{jaap} and all $8!\,3^7\,12!\,2^{10}$ states of the $3\times3\times3$ cube~\cite{rokicki2013}. Next come the wings. By Lemma~\ref{lem:cycles} every even permutation of the wings of one type can be done without moving anything else, and for $1\le i\le k$ a quarter turn of the layer $x_i$ is an odd permutation of the wings of type~$i$ that moves no other wing, no corner and no midge. So all $(24!)^k$ arrangements of the wings are reached. The centres come last, because these quarter turns move them too. By the same lemma every even permutation of one centre orbit can be done without moving anything else, and this gives all $c$ arrangements of its colours, because exchanging two stickers of the same colour changes nothing.
 
 A move sequence can be rewritten, without changing its effect or making it longer, so that consecutive moves turn different axes. In the ATM there are $M=4^{n-1}-1$ moves about each axis, and $M\ge3$ for $n\ge2$, so at most $1+\sum_{l=1}^{L}3M(2M)^{l-1}<2\,(2M)^L\le2\cdot2^{(2n-1)L}$ sequences of length at most $L$. If every position is solvable within $L$ moves, these sequences reach all $N(n)$ positions, which gives the lower bound of Theorem~\ref{thm:main}. Since $\lg N(n)=\tfrac14\lg c\;n^2+O(n)$ and $\tfrac18\lg c=6.4410$, the bound is $6.44\,n-O(1)$.
 
@@ -838,7 +874,11 @@ $n$ & \multicolumn{2}{c}{OBTM} & \multicolumn{2}{c}{SSTM} & \multicolumn{2}{c}{B
 \[
 \ell(n)-\frac{1}{(2n-1)\ln2}\;\le\;A(n)\;\le\;G(n).
 \]
-So the average, too, lies between $6.44\,n-O(1)$ and $\Slope\,n+O(1)$: easy positions are too rare to pull it down. For $n=7$, for example, it is at least $40.7$, where the ATM God's number is at least~41.
+So the average, too, lies between $6.44\,n-O(1)$ and $\Slope\,n+O(1)$: easy positions are too rare to pull it down. For a fixed $n$ the bound can be sharpened by summing over integer distances. Let $B_j$ be the number of canonical sequences of at most $j$ moves (so $B_0=1$ and $B_j=1+3M\sum_{l=1}^{j}(2M)^{l-1}$ for $j\ge1$), and let $L_0$ be the counting bound of Table~\ref{tab:counting}. Since at most $B_j$ positions can be solved in at most $j$ moves, the optimal distance $D$ of a uniformly random position satisfies
+\[
+A(n)=\mathbb{E}[D]=\sum_{j=0}^{\infty}\Pr(D>j)\;\ge\;\sum_{j=0}^{L_0-1}\Bigl(1-\frac{B_j}{N(n)}\Bigr)\;=\;L_0-\frac{B_0+\cdots+B_{L_0-1}}{N(n)}.
+\]
+For $n=7$, where $L_0=41$, this gives $A(7)\ge40.9997$, while the integral above gives only $40.7$; for $n=4$, where $L_0=22$, it gives $A(4)\ge21.97$.
 
 We expect the average to be close to this lower bound, but we cannot prove it. For $n=4$ there are 3.3 times as many sequences of at most 22 moves as positions (Table~\ref{tab:counting}). If they reached positions at random, they would miss only a share $e^{-3.3}\approx4\,\%$, while 21 moves would reach less than $3\,\%$; the average would be about~22. In the same way it would be about~41 for $n=7$. The $2\times2\times2$ cube, where all distances are known~\cite{jaap}, agrees with this picture: the counting bound is~9, the average $8.76$, and the ATM God's number~11. The solutions of Section~\ref{sec:upper} are much longer, more than 300 moves for a random $7\times7\times7$ position, because one fixed sequence has to serve every position.
 
@@ -865,7 +905,7 @@ The constants are still apart: $6.44$ below and $\Slope$ above. Nearly all of th
 We also looked for a row sequence of 55 moves, that is, 54 moves per row after merging, and did not find one. It would lower the upper bound to $27n+137$. Our best candidate has six words, like the row sequence of Table~\ref{tab:row}. In job~2 it solves all but $44{,}893$ of the $12{,}870^2\approx1.7\cdot10^8$ states of phase~3, about $0.03\,\%$, as far as we ran the check; we did not check job~1. We then tried some $275{,}000$ other first words for it, and none did better in job~2. This does not show that 54 moves per row are impossible: the check was stopped while it was still finding solved states, and the search was random. But it suggests that the later words have to change too.
 
 \section*{Acknowledgements}
-The sequences, the programs and the text of this paper were developed with the assistance of the AI system Claude (Anthropic). The author takes full responsibility for the content of this paper.
+I thank Erik Demaine for helpful comments on this paper and its code. The sequences, the programs and the text of this paper were developed with the assistance of the AI system Claude (Anthropic). I take full responsibility for the content of this paper.
 
 {\small
 \begin{thebibliography}{9}\setlength{\itemsep}{2pt}

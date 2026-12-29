@@ -145,7 +145,7 @@ def check_sequences(path):
 
 
 def check_free(words):
-    """X and the wrap of a centre word are about other axes than its P's, as Definition 4 asks. By its form
+    """X and the wrap of a centre word are about other axes than its P's, as Definition 5 asks. By its form
     W (C P X P^-1 C^-1) ... W^-1, a word is then nothing without its X's, whatever the type chooses."""
     for v, wrap, letters in words: assert all(s != v for s, _, _ in letters) and (wrap is None or wrap[0] != v)
 
