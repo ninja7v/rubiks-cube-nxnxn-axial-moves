@@ -33,6 +33,22 @@ one, which saves one move at the start of every sequence; for the rows this work
 row is done with the whole cube given a quarter turn. For the 7×7×7 cube, for example, the bound is 20 +
 66 + 56 + 76 + 2·55 = 328 moves. A program that follows the proof solves random cubes of sizes 4 to 13.
 
+## Formal proof and better bounds
+
+Jeremy Mrzyglocki, Tomas Rokicki, Maxine Perroni-Scharf and Erik Demaine have since formalized these bounds in Lean and
+improved the upper one, in [edemaine/lean-rubik](https://github.com/edemaine/lean-rubik):
+
+| Upper bound | Holds for | Proof |
+| --- | --- | --- |
+| 27.5n + 135.5 | every n ≥ 2 | this repository; also in Lean, by another construction |
+| 27n + 134, and 27n + 80 for even n | every n ≥ 2 | Lean |
+| 115 and 196 | n = 4 and n = 5 (here: 133 and 218) | Lean |
+| cn + o(n), with c = log₂(24!/(4!)⁶)/4 ≈ 12.88197 | n → ∞ | Lean |
+
+The last one is a factor of 2 away from the lower bound, which Lean also proves, as 6.44n − 6. The Lean proof does not
+need the sequences of this repository, and it does not check them either: that the sequences work from every state
+rests on `tools/check.py`. Section 8 of the paper says more.
+
 ## The sequences and their check
 
 `tools/sequences.json` holds the sequences: their words and, for each phase, the faces it fills or the
