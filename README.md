@@ -41,13 +41,16 @@ improved the upper one, in [edemaine/lean-rubik](https://github.com/edemaine/lea
 | Upper bound | Holds for | Proof |
 | --- | --- | --- |
 | 27.5n + 135.5 | every n ≥ 2 | this repository; also in Lean, by another construction |
-| 27n + 134, and 27n + 80 for even n | every n ≥ 2 | Lean |
-| 115 and 196 | n = 4 and n = 5 (here: 133 and 218) | Lean |
-| cn + o(n), with c = log₂(24!/(4!)⁶)/4 ≈ 12.88197 | n → ∞ | Lean |
+| 20n + 189, and 20n + 128 for even n | every n ≥ 2 | Lean |
+| 107 and 189 | n = 4 and n = 5 (here: 133 and 218) | Lean |
+| 18.5n + 8653 | every n ≥ 2 | Lean |
+| 15.44n + 2,700,000, from 15.42n + O(log² n) with explicit constants | every n ≥ 2 | Lean |
+| sn + O(√n), with s = log₂(24!/(4!)⁶)/8 ≈ 6.4409853 | every n ≥ 2 | Lean |
 
-The last one is a factor of 2 away from the lower bound, which Lean also proves, as 6.44n − 6. The Lean proof does not
-need the sequences of this repository, and it does not check them either: that the sequences work from every state
-rests on `tools/check.py`. Section 8 of the paper says more.
+The last one matches the lower bound, which Lean also proves, as sn − 6 for the average and so for the worst position:
+the counting bound is asymptotically tight. The Lean proof does not need the sequences of this repository, and it does
+not check them either: that the sequences work from every state rests on `tools/check.py`. Section 8 of the paper says
+more.
 
 ## The sequences and their check
 
